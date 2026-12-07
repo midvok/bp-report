@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Environment
+.venv/
+
+# Health data must never be committed
+*.csv
+*.xlsx
+*.pdf
+
+# Local settings (data folder path)
+.env

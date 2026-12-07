@@ -1,0 +1,28 @@
+[project]
+name = "bp-report"
+version = "0.1.0"
+description = "Import Omron blood pressure exports and generate PDF reports"
+readme = "README.md"
+authors = [
+    { name = "midvok", email = "69433093+midvok@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "openpyxl>=3.1.5",
+    "pandas>=3.1.2",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+bp = "bp_report.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "jupyterlab>=4.6.7",
+    "spyder-kernels>=3.1.7",
+]

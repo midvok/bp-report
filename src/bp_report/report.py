@@ -1,0 +1,301 @@
+"""
+Render the blood pressure PDF report for a date range.
+
+Page 1 has the header, the period summary, a chart of daily averages, a chart
+of monthly averages and the start of the daily table (newest day first).
+Further pages continue the daily table in three columns.
+
+Colors are chosen to stay readable on black-and-white printers too: the table
+shading gets steadily darker with higher pressure, and SYS/DIA differ in
+lightness and marker shape.
+"""
+
+import math
+import tomllib
+from datetime import date
+from pathlib import Path
+
+import matplotlib.dates as mdates
+import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.figure import Figure
+
+from bp_report import data, stats
+
+A4 = (8.27, 11.69)  # inches, portrait
+FIRST_PAGE_ROWS = 72
+NEXT_PAGE_ROWS = 80
+NEXT_PAGE_COLUMNS = 3
+FONT_SIZE = 6.5
+Y_RANGE = (60, 180)  # fixed mmHg scale, so reports are comparable
+
+# Fixed mmHg range of the table shading; 135/85 sits in the middle
+SHADE_RANGE = {"sys": (110, 160), "dia": (70, 100)}
+
+# Pale green -> yellow -> deep red, getting darker at every step, so the order
+# survives greyscale printing (a stock green-yellow-red map is brightest in
+# the middle, so low and high values would print as the same grey).
+SHADE_CMAP = LinearSegmentedColormap.from_list(
+    "bp_shade", ["#e5f5e0", "#fee391", "#fdae61", "#e34a33", "#99000d"]
+)
+HEADER_FILL = "#dbe5f1"
+BAR_FILL = "#eeeeee"
+
+# Dark red vs. medium blue print as dark vs. medium grey; markers differ too
+SYS_STYLE = {"color": "#b2182b", "marker": "o"}
+DIA_STYLE = {"color": "#4393c3", "marker": "s", "markerfacecolor": "white"}
+
+WEEKDAYS = ["po", "út", "st", "čt", "pá", "so", "ne"]
+MONTHS = ["led", "úno", "bře", "dub", "kvě", "čvn",
+          "čvc", "srp", "zář", "říj", "lis", "pro"]
+
+
+def load_profile() -> dict[str, str]:
+    """Read profile.toml, or return an empty profile if it doesn't exist."""
+    if not data.PROFILE.exists():
+        return {}
+    with data.PROFILE.open("rb") as f:
+        return tomllib.load(f)
+
+
+def czech_date(iso: str) -> str:
+    """Format YYYY-MM-DD as DD.MM.YYYY; return other text unchanged."""
+    try:
+        return date.fromisoformat(iso).strftime("%d.%m.%Y")
+    except ValueError:
+        return iso
+
+
+def round_half_up(value: float) -> int:
+    """Round like Excel (134.5 -> 135), unlike Python's round-half-to-even."""
+    return math.floor(value + 0.5)
+
+
+#------------------------------------------------------------------------------
+# - The scale is fixed in mmHg (SHADE_RANGE), not relative to the period, so a
+#   color always means the same pressure and reports are comparable.
+# - Values outside the range get the end colors.
+# - Dark cells get white text, so values stay readable on deep red.
+#------------------------------------------------------------------------------
+def shade(value: float, col: str) -> tuple[tuple, str]:
+    """
+    Return the cell fill and text color for a SYS or DIA value.
+
+    Args:
+        value: Daily average in mmHg.
+        col:   "sys" or "dia".
+    Returns:
+        A tuple of (RGBA fill color, text color name).
+    """
+    low, high = SHADE_RANGE[col]
+    level = min(max((value - low) / (high - low), 0.0), 1.0)
+    fill = SHADE_CMAP(level)
+    luminance = 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2]
+    return fill, "white" if luminance < 0.45 else "black"
+
+
+#------------------------------------------------------------------------------
+# - Row height is fixed (based on the page capacity), so short tables don't
+#   stretch over the whole column.
+#------------------------------------------------------------------------------
+def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
+    """
+    Draw one block of the daily table.
+
+    Args:
+        ax:       Axes to draw into (its frame is hidden).
+        rows:     Daily averages (index: date; columns: count, sys, dia).
+        capacity: Number of rows that fill the full height of the axes.
+    """
+    ax.axis("off")
+    cells, fills, texts = [], [], []
+    for day, row in rows.iterrows():
+        weekday = WEEKDAYS[date.fromisoformat(day).weekday()]
+        cells.append([czech_date(day), weekday, row["count"],
+                      round_half_up(row["sys"]), round_half_up(row["dia"])])
+        shades = [shade(row[col], col) for col in ("sys", "dia")]
+        fills.append(["white"] * 3 + [fill for fill, _ in shades])
+        texts.append(["black"] * 3 + [text for _, text in shades])
+
+    height = (len(rows) + 1) / (capacity + 1)
+    table = ax.table(
+        cellText=cells,
+        cellColours=fills,
+        colLabels=["Date", "Day", "Count", "SYS", "DIA"],
+        colWidths=[0.32, 0.14, 0.16, 0.19, 0.19],
+        cellLoc="right",
+        bbox=[0, 1 - height, 1, height],
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(FONT_SIZE)
+    for (r, c), cell in table.get_celld().items():
+        cell.set_linewidth(0.3)
+        if r == 0:
+            cell.set_facecolor(HEADER_FILL)
+            cell.set_text_props(ha="center")
+        else:
+            cell.set_text_props(color=texts[r - 1][c])
+            if c == 1:
+                cell.set_text_props(ha="left")
+
+
+def draw_summary(ax: Axes, daily: pd.DataFrame, summary: dict) -> None:
+    """Draw the period table: start, end, number of days and average BP."""
+    ax.axis("off")
+    table = ax.table(
+        cellText=[[czech_date(daily.index[0]), czech_date(daily.index[-1]),
+                   summary["days"], f"{summary['sys']:.1f}", f"{summary['dia']:.1f}"]],
+        colLabels=["Start Date", "End Date", "Count Days", "SYS", "DIA"],
+        cellLoc="center",
+        bbox=[0, 0, 1, 1],
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(FONT_SIZE + 1)
+    for (r, c), cell in table.get_celld().items():
+        cell.set_linewidth(0.3)
+        if r == 0:
+            cell.set_facecolor(HEADER_FILL)
+        elif c >= 3:
+            cell.set_text_props(weight="bold")
+    ax.set_title("Average BP for filter range", loc="left", fontsize=FONT_SIZE + 1,
+                 style="italic")
+
+
+def y_limits(daily: pd.DataFrame) -> tuple[float, float]:
+    """Return the fixed mmHg range, widened only if a value falls outside it."""
+    low = min(Y_RANGE[0], daily["dia"].min() - 5)
+    high = max(Y_RANGE[1], daily["sys"].max() + 5)
+    return low, high
+
+
+def style_axes(ax: Axes, daily: pd.DataFrame, title: str) -> None:
+    """Apply the shared y scale, mmHg label, grid, legend and title."""
+    ax.set_ylim(*y_limits(daily))
+    ax.set_ylabel("mmHg", fontsize=FONT_SIZE + 1)
+    ax.tick_params(labelsize=FONT_SIZE + 0.5)
+    ax.grid(axis="y", linewidth=0.4, linestyle="--", color="#999999")
+    ax.set_axisbelow(True)
+    ax.legend(loc="upper right", ncols=2, fontsize=FONT_SIZE + 1)
+    ax.set_title(title, fontsize=FONT_SIZE + 2, weight="bold")
+
+
+def draw_daily_chart(ax: Axes, daily: pd.DataFrame) -> None:
+    """Plot daily average SYS and DIA over time."""
+    days = pd.to_datetime(daily.index)
+    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+        ax.plot(days, daily[col], markersize=2.5, linewidth=1, label=col.upper(),
+                **style)
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(maxticks=12))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
+    ax.tick_params(axis="x", labelrotation=45)
+    style_axes(ax, daily, "Daily Average BP")
+
+
+#------------------------------------------------------------------------------
+# - One bar per month spans DIA -> SYS, with both values at its ends. Unlike
+#   grouped bars cut off at 60 mmHg, it doesn't suggest bar heights mean much.
+# - The year is shown under the first month and under every January only.
+# - Past 12 months, caps and values shrink so neighboring months don't collide.
+#------------------------------------------------------------------------------
+def draw_monthly_chart(ax: Axes, daily: pd.DataFrame) -> None:
+    """Draw one DIA-SYS range bar per month, with the average values at its ends."""
+    monthly = stats.monthly_means(daily)
+    x = list(range(len(monthly)))
+    many = len(monthly) > 12
+    ax.bar(x, monthly["sys"] - monthly["dia"], bottom=monthly["dia"], width=0.55,
+           color=BAR_FILL, edgecolor="#808080", linewidth=0.5, zorder=2)
+    for col, style, va, dy in (("sys", SYS_STYLE, "bottom", 3),
+                               ("dia", DIA_STYLE, "top", -3)):
+        ax.plot(x, monthly[col], linestyle="none", marker="_",
+                markersize=12 if many else 22, markeredgewidth=2.5,
+                color=style["color"], label=col.upper(), zorder=3)
+        for i, value in zip(x, monthly[col]):
+            ax.annotate(f"{round_half_up(value)}", (i, value), xytext=(0, dy),
+                        textcoords="offset points", ha="center", va=va,
+                        fontsize=FONT_SIZE + (1 if many else 2.5), weight="bold",
+                        color=style["color"])
+    labels = [
+        f"{MONTHS[p.month - 1]}\n{p.year}" if i == 0 or p.month == 1
+        else MONTHS[p.month - 1]
+        for i, p in enumerate(monthly.index)
+    ]
+    ax.set_xticks(x, labels)
+    ax.set_xlim(-0.6, len(x) - 0.4)
+    style_axes(ax, daily, "Daily Average BP per month")
+    ax.legend(loc="upper right", ncols=2, fontsize=FONT_SIZE + 1, markerscale=0.6)
+
+
+def draw_header(fig: Figure, profile: dict[str, str]) -> None:
+    """Write name, birth date and device in the top-left corner."""
+    lines = [("Jméno:", profile.get("name", "")),
+             ("Narozen:", czech_date(str(profile.get("birth_date", "")))),
+             ("Přístroj:", profile.get("device", ""))]
+    for i, (label, value) in enumerate(lines):
+        y = 0.958 - i * 0.014
+        fig.text(0.12, y, label, ha="right", fontsize=FONT_SIZE + 2, weight="bold")
+        fig.text(0.125, y, value, ha="left", fontsize=FONT_SIZE + 2)
+
+
+def footer(fig: Figure, page: int, total: int) -> None:
+    """Write the creation date and page number at the bottom right."""
+    fig.text(0.95, 0.012, f"Created {date.today():%d.%m.%Y} · page {page}/{total}",
+             ha="right", fontsize=FONT_SIZE - 0.5, color="gray")
+
+
+#------------------------------------------------------------------------------
+# - Page layout uses figure fractions: [left, bottom, width, height].
+# - The daily table runs newest day first, like the Excel report.
+#------------------------------------------------------------------------------
+def build(master: pd.DataFrame, start: str, end: str) -> Path:
+    """
+    Write the PDF report for a date range to the reports folder.
+
+    Args:
+        master: Master table.
+        start:  First date (YYYY-MM-DD), inclusive.
+        end:    Last date (YYYY-MM-DD), inclusive.
+    Returns:
+        Path of the written PDF.
+    Raises:
+        ValueError: If there are no readings in the range.
+    """
+    daily = stats.daily_means(master, start, end)
+    if daily.empty:
+        raise ValueError(f"No readings between {start} and {end}.")
+    summary = stats.period_mean(daily)
+    rows = daily.iloc[::-1]
+
+    # 1. Split the table into page blocks
+    blocks = [rows.iloc[:FIRST_PAGE_ROWS]]
+    rest = rows.iloc[FIRST_PAGE_ROWS:]
+    per_page = NEXT_PAGE_ROWS * NEXT_PAGE_COLUMNS
+    pages = [rest.iloc[i:i + per_page] for i in range(0, len(rest), per_page)]
+
+    data.REPORTS.mkdir(parents=True, exist_ok=True)
+    path = data.REPORTS / f"BP_{daily.index[0]}_{daily.index[-1]}.pdf"
+    total = 1 + len(pages)
+    with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
+        # 2. First page: header, summary, charts, table start
+        fig = Figure(figsize=A4)
+        draw_header(fig, load_profile())
+        draw_table(fig.add_axes((0.05, 0.03, 0.32, 0.88)), blocks[0],
+                   FIRST_PAGE_ROWS)
+        draw_summary(fig.add_axes((0.45, 0.875, 0.5, 0.03)), daily, summary)
+        draw_daily_chart(fig.add_axes((0.47, 0.5, 0.49, 0.31)), daily)
+        draw_monthly_chart(fig.add_axes((0.47, 0.07, 0.49, 0.33)), daily)
+        footer(fig, 1, total)
+        pdf.savefig(fig)
+
+        # 3. Continuation pages: up to three table columns each
+        for n, page in enumerate(pages, start=2):
+            fig = Figure(figsize=A4)
+            for c in range(NEXT_PAGE_COLUMNS):
+                block = page.iloc[c * NEXT_PAGE_ROWS:(c + 1) * NEXT_PAGE_ROWS]
+                if not block.empty:
+                    ax = fig.add_axes((0.05 + c * 0.31, 0.04, 0.28, 0.92))
+                    draw_table(ax, block, NEXT_PAGE_ROWS)
+            footer(fig, n, total)
+            pdf.savefig(fig)
+    return path
