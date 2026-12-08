@@ -6,6 +6,7 @@ Usage:
     bp legacy WORKBOOK
     bp stats [--from DATE] [--to DATE]
     bp report [--from DATE] [--to DATE]
+    bp trend [--from YEAR] [--to YEAR]
 
 Args:
     import:  Merge exports into bp.csv. Without FILE, imports every CSV/XLSX in
@@ -14,6 +15,8 @@ Args:
     legacy:  Merge the "BP Data" sheet of the old Excel workbook into bp.csv.
     stats:   Print daily averages and the average of daily averages.
     report:  Write the PDF report to reports/BP_<first day>_<last day>.pdf.
+    trend:   Write the long-term trend report (one page, all years by
+             default) to reports/BP_trend_<first year>_<last year>.pdf.
     --from:  First date of the period (YYYY-MM-DD); default: first reading
              (stats) or 90 days before --to (report).
     --to:    Last date of the period (YYYY-MM-DD); default: last reading.
@@ -23,6 +26,7 @@ Examples:
     bp legacy "Blood Pressure.xlsx"
     bp stats --from 2026-06-01 --to 2026-12-06
     bp report --from 2026-06-01
+    bp trend --from 2023
 
 All paths are relative to the data folder set by BP_HOME in the .env file
 in the repo root (see .env.example); a BP_HOME environment variable wins.
@@ -33,7 +37,7 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from bp_report import data, report, stats
+from bp_report import data, report, stats, trend
 
 
 #------------------------------------------------------------------------------
@@ -108,6 +112,14 @@ def cmd_report(start: str | None, end: str | None) -> None:
         sys.exit(str(err))
 
 
+def cmd_trend(first: int | None, last: int | None) -> None:
+    """Write the long-term trend report and print its path."""
+    try:
+        print(trend.build(data.read_master(), first, last))
+    except ValueError as err:
+        sys.exit(str(err))
+
+
 def iso_date(text: str) -> str:
     """Validate a YYYY-MM-DD argument."""
     return date.fromisoformat(text).isoformat()
@@ -128,6 +140,10 @@ def main() -> None:
         p.add_argument("--from", dest="start", type=iso_date, metavar="DATE")
         p.add_argument("--to", dest="end", type=iso_date, metavar="DATE")
 
+    p = sub.add_parser("trend", help="write the long-term trend report")
+    p.add_argument("--from", dest="first", type=int, metavar="YEAR")
+    p.add_argument("--to", dest="last", type=int, metavar="YEAR")
+
     args = parser.parse_args()
     if args.command == "import":
         cmd_import(args.files)
@@ -135,8 +151,10 @@ def main() -> None:
         cmd_legacy(args.workbook)
     elif args.command == "stats":
         cmd_stats(args.start, args.end)
-    else:
+    elif args.command == "report":
         cmd_report(args.start, args.end)
+    else:
+        cmd_trend(args.first, args.last)
 
 
 if __name__ == "__main__":
