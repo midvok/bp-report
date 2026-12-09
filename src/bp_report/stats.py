@@ -18,6 +18,7 @@ def daily_means(
     """
     start = start or df["date"].min()
     end = end or df["date"].max()
+
     period = df[df["date"].between(start, end)]
     return period.groupby("date").agg(
         count=("sys", "size"), sys=("sys", "mean"), dia=("dia", "mean")

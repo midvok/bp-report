@@ -28,6 +28,7 @@ def find_home() -> Path:
     load_dotenv(ENV_FILE)
     if home := os.environ.get("BP_HOME"):
         return Path(home).expanduser()
+
     sys.exit(f"bp: set BP_HOME in {ENV_FILE} (see .env.example)")
 
 
@@ -38,6 +39,7 @@ IMPORTED = HOME / "data" / "imported"
 REPORTS = HOME / "reports"
 PROFILE = HOME / "profile.toml"
 
+# Master columns and their dtypes; Int64 allows missing values
 DTYPES = {
     "date": "string",
     "time": "string",
@@ -46,6 +48,8 @@ DTYPES = {
     "pulse": "Int64",
     "source": "string",
 }
+
+# Columns that identify one reading when merging
 KEY = ["date", "time", "sys", "dia"]
 
 # Headers (without the unit) in Omron exports and the legacy sheet -> master names
@@ -83,11 +87,13 @@ def normalize(raw: pd.DataFrame, source: str) -> pd.DataFrame:
     Raises:
         ValueError: If the date, time, SYS or DIA column is missing.
     """
+    # Map known headers to master names, ignoring the unit
     names = {
         col: HEADERS[base]
         for col in raw.columns
         if (base := str(col).split(" (")[0].strip()) in HEADERS
     }
+
     df = raw[list(names)].rename(columns=names)
     missing = {"date", "time", "sys", "dia"} - set(df.columns)
     if missing:
@@ -95,16 +101,19 @@ def normalize(raw: pd.DataFrame, source: str) -> pd.DataFrame:
 
     dates = pd.to_datetime(df["date"], format="mixed", dayfirst=True, errors="coerce")
     df["date"] = dates.dt.strftime("%Y-%m-%d")
+
+    # Keep HH:MM only and pad single-digit hours
     df["time"] = (
         df["time"]
         .astype("string")
         .str.extract(r"^(\d{1,2}:\d{2})", expand=False)
         .str.zfill(5)
     )
+
     for col in ("sys", "dia", "pulse"):
         df[col] = pd.to_numeric(df.get(col), errors="coerce")
-    df["source"] = source
 
+    df["source"] = source
     df = df.reindex(columns=list(DTYPES)).dropna(subset=["date", "sys", "dia"])
     return df.astype(DTYPES).reset_index(drop=True)
 
@@ -115,6 +124,7 @@ def load_export(path: Path) -> pd.DataFrame:
         raw = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
     else:
         raw = pd.read_excel(path, sheet_name="BP Readings")
+
     return normalize(raw, source="omron")
 
 
@@ -128,12 +138,15 @@ def read_master() -> pd.DataFrame:
     """Read bp.csv, or return an empty master table if it doesn't exist yet."""
     if not MASTER.exists():
         return pd.DataFrame({col: pd.Series(dtype=t) for col, t in DTYPES.items()})
+
     return pd.read_csv(MASTER, dtype=DTYPES)
 
 
 def write_master(df: pd.DataFrame) -> None:
     """Write bp.csv atomically, so a crash never leaves a half-written file."""
     MASTER.parent.mkdir(parents=True, exist_ok=True)
+
+    # Write a temp file, then swap it in with one rename
     tmp = MASTER.with_suffix(".csv.tmp")
     df.to_csv(tmp, index=False)
     tmp.replace(MASTER)
@@ -154,8 +167,10 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     Returns:
         A tuple of (merged table sorted by date and time, number of new rows).
     """
+    # Sort rows with a pulse last, so dropping duplicates keeps them
     combined = pd.concat([master, new], ignore_index=True)
     combined = combined.sort_values("pulse", na_position="first", kind="stable")
+
     merged = combined.drop_duplicates(KEY, keep="last").sort_values(
         ["date", "time"], na_position="first", ignore_index=True
     )
@@ -167,8 +182,11 @@ def archive(path: Path, readings: pd.DataFrame) -> Path:
     IMPORTED.mkdir(parents=True, exist_ok=True)
     stem = f"{readings['date'].min()}_{readings['date'].max()}"
     target = IMPORTED / f"{stem}{path.suffix.lower()}"
+
+    # Add a counter if this date range was archived before
     n = 2
     while target.exists():
         target = IMPORTED / f"{stem}_{n}{path.suffix.lower()}"
         n += 1
+
     return Path(shutil.move(path, target))

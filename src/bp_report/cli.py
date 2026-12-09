@@ -54,6 +54,7 @@ def cmd_import(files: list[Path]) -> None:
         files = sorted(
             p for p in data.INBOX.iterdir() if p.suffix.lower() in {".csv", ".xlsx"}
         )
+
         if not files:
             print(f"Nothing to import in {data.INBOX}")
             return
@@ -67,6 +68,7 @@ def cmd_import(files: list[Path]) -> None:
         except ValueError as err:
             print(f"SKIPPED {path.name}: {err}", file=sys.stderr)
             continue
+
         master, added = data.merge(master, readings)
         loaded.append((path, readings))
         print(f"{path.name}: {len(readings)} readings, {added} new")
@@ -74,6 +76,7 @@ def cmd_import(files: list[Path]) -> None:
     # 2. Save, then archive the inbox files
     data.write_master(master)
     print(f"bp.csv: {len(master)} readings")
+
     if from_inbox:
         for path, readings in loaded:
             print(f"  -> {data.archive(path, readings).relative_to(data.HOME)}")
@@ -84,6 +87,7 @@ def cmd_legacy(workbook: Path) -> None:
     readings = data.load_legacy(workbook)
     master, added = data.merge(data.read_master(), readings)
     data.write_master(master)
+
     print(f"{workbook.name}: {len(readings)} readings, {added} new")
     print(f"bp.csv: {len(master)} readings")
 
@@ -93,7 +97,9 @@ def cmd_stats(start: str | None, end: str | None) -> None:
     daily = stats.daily_means(data.read_master(), start, end)
     if daily.empty:
         sys.exit("No readings in this period.")
+
     print(daily.round(1).to_string())
+
     summary = stats.period_mean(daily)
     print(
         f"\n{daily.index[0]} to {daily.index[-1]}: {summary['days']} days, "
@@ -106,6 +112,7 @@ def cmd_report(start: str | None, end: str | None) -> None:
     master = data.read_master()
     end = end or master["date"].max()
     start = start or (date.fromisoformat(end) - timedelta(days=90)).isoformat()
+
     try:
         print(report.build(master, start, end))
     except ValueError as err:
@@ -132,8 +139,11 @@ def main() -> None:
 
     p = sub.add_parser("import", help="merge exports into bp.csv")
     p.add_argument("files", nargs="*", type=Path, metavar="FILE")
+
     p = sub.add_parser("legacy", help="merge the old Excel workbook into bp.csv")
     p.add_argument("workbook", type=Path)
+
+    # Stats and report share the same date range options
     for name, text in (("stats", "print daily and period averages"),
                        ("report", "write the PDF report")):
         p = sub.add_parser(name, help=text)
@@ -144,6 +154,7 @@ def main() -> None:
     p.add_argument("--from", dest="first", type=int, metavar="YEAR")
     p.add_argument("--to", dest="last", type=int, metavar="YEAR")
 
+    # Dispatch to the chosen command
     args = parser.parse_args()
     if args.command == "import":
         cmd_import(args.files)

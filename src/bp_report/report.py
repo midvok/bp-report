@@ -24,14 +24,14 @@ from matplotlib.figure import Figure
 
 from bp_report import data, stats
 
-A4 = (8.27, 11.69)  # inches, portrait
+A4 = (8.27, 11.69)  # Inches, portrait
 FIRST_PAGE_ROWS = 72
 NEXT_PAGE_ROWS = 80
 NEXT_PAGE_COLUMNS = 3
 FONT_SIZE = 6.5
-Y_RANGE = (60, 180)  # fixed mmHg scale, so reports are comparable
+Y_RANGE = (60, 180)  # Fixed mmHg scale, so reports are comparable
 
-# Fixed mmHg range of the table shading; 135/85 sits in the middle
+# Fixed mmHg range of the table shading; the home limit sits in the middle
 SHADE_RANGE = {"sys": (110, 160), "dia": (70, 100)}
 
 # Pale green -> yellow -> deep red, getting darker at every step, so the order
@@ -46,17 +46,18 @@ BAR_FILL = "#eeeeee"
 # Dark red vs. medium blue print as dark vs. medium grey; markers differ too
 SYS_STYLE = {"color": "#b2182b", "marker": "o"}
 DIA_STYLE = {"color": "#4393c3", "marker": "s", "markerfacecolor": "white"}
-LIMIT_DASHES = (0, (8, 4))  # long dashes: 8 pt line, 4 pt gap
+LIMIT_DASHES = (0, (8, 4))  # Long dashes: 8 pt line, 4 pt gap
 
-WEEKDAYS = ["po", "út", "st", "čt", "pá", "so", "ne"]
-MONTHS = ["led", "úno", "bře", "dub", "kvě", "čvn",
-          "čvc", "srp", "zář", "říj", "lis", "pro"]
+# Czech day and month abbreviations for the table and the monthly chart
+WEEKDAYS = "po út st čt pá so ne".split()
+MONTHS = "led úno bře dub kvě čvn čvc srp zář říj lis pro".split()
 
 
 def load_profile() -> dict[str, str]:
     """Read profile.toml, or return an empty profile if it doesn't exist."""
     if not data.PROFILE.exists():
         return {}
+
     with data.PROFILE.open("rb") as f:
         return tomllib.load(f)
 
@@ -80,9 +81,8 @@ def round_half_up(value: float) -> int:
 # - Values outside the range get the end colors.
 # - Dark cells get white text, so values stay readable on deep red.
 #------------------------------------------------------------------------------
-def shade(
-    value: float, col: str, scale: dict[str, tuple[int, int]] = SHADE_RANGE
-) -> tuple[tuple, str]:
+def shade(value: float, col: str,
+          scale: dict[str, tuple[int, int]] = SHADE_RANGE) -> tuple[tuple, str]:
     """
     Return the cell fill and text color for a SYS or DIA value.
 
@@ -96,6 +96,8 @@ def shade(
     low, high = scale[col]
     level = min(max((value - low) / (high - low), 0.0), 1.0)
     fill = SHADE_CMAP(level)
+
+    # Pick the text color by perceived brightness (standard RGB weights)
     luminance = 0.299 * fill[0] + 0.587 * fill[1] + 0.114 * fill[2]
     return fill, "white" if luminance < 0.45 else "black"
 
@@ -114,15 +116,22 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
         capacity: Number of rows that fill the full height of the axes.
     """
     ax.axis("off")
+
     cells, fills, texts = [], [], []
     for day, row in rows.iterrows():
         weekday = WEEKDAYS[date.fromisoformat(day).weekday()]
-        cells.append([czech_date(day), weekday, row["count"],
-                      round_half_up(row["sys"]), round_half_up(row["dia"])])
+        cells.append([
+            czech_date(day), weekday, row["count"],
+            round_half_up(row["sys"]),
+            round_half_up(row["dia"])
+        ])
+
+        # Shade only the SYS and DIA cells
         shades = [shade(row[col], col) for col in ("sys", "dia")]
         fills.append(["white"] * 3 + [fill for fill, _ in shades])
         texts.append(["black"] * 3 + [text for _, text in shades])
 
+    # Size the table for its rows plus the header, anchored at the top
     height = (len(rows) + 1) / (capacity + 1)
     table = ax.table(
         cellText=cells,
@@ -132,8 +141,11 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
         cellLoc="right",
         bbox=[0, 1 - height, 1, height],
     )
+
     table.auto_set_font_size(False)
     table.set_fontsize(FONT_SIZE)
+
+    # Style the header, color the shaded values and left-align the weekday
     for (r, c), cell in table.get_celld().items():
         cell.set_linewidth(0.3)
         if r == 0:
@@ -148,30 +160,44 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
 def draw_summary(ax: Axes, daily: pd.DataFrame, summary: dict) -> None:
     """Draw the period table: start, end, number of days and average BP."""
     ax.axis("off")
+
     table = ax.table(
-        cellText=[[czech_date(daily.index[0]), czech_date(daily.index[-1]),
-                   summary["days"], f"{summary['sys']:.1f}", f"{summary['dia']:.1f}"]],
+        cellText=[[
+            czech_date(daily.index[0]),
+            czech_date(daily.index[-1]), summary["days"], f"{summary['sys']:.1f}",
+            f"{summary['dia']:.1f}"
+        ]],
         colLabels=["Start Date", "End Date", "Count Days", "SYS", "DIA"],
         cellLoc="center",
         bbox=[0, 0, 1, 1],
     )
+
     table.auto_set_font_size(False)
     table.set_fontsize(FONT_SIZE + 1)
+
+    # Style the header and bold the SYS and DIA averages
     for (r, c), cell in table.get_celld().items():
         cell.set_linewidth(0.3)
         if r == 0:
             cell.set_facecolor(HEADER_FILL)
         elif c >= 3:
             cell.set_text_props(weight="bold")
-    ax.set_title("Average BP for filter range", loc="left", fontsize=FONT_SIZE + 1,
-                 style="italic")
+
+    ax.set_title(
+        "Average BP for filter range", loc="left", fontsize=FONT_SIZE + 1,
+        style="italic"
+    )
 
 
 def draw_limits(ax: Axes) -> None:
     """Draw dashed SYS and DIA hypertension limits with one legend entry."""
     for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
-        ax.axhline(stats.HOME_LIMIT[col], color=style["color"],
-                   linestyle=LIMIT_DASHES, linewidth=0.8)
+        ax.axhline(
+            stats.HOME_LIMIT[col], color=style["color"], linestyle=LIMIT_DASHES,
+            linewidth=0.8
+        )
+
+    # Plot no data, only a grey legend entry shared by both lines
     ax.plot([], [], color="grey", linestyle=LIMIT_DASHES, linewidth=0.8,
             label="hypertension limit 135/85 (home)")
 
@@ -188,8 +214,10 @@ def style_axes(ax: Axes, daily: pd.DataFrame, title: str) -> None:
     ax.set_ylim(*y_limits(daily))
     ax.set_ylabel("mmHg", fontsize=FONT_SIZE + 1)
     ax.tick_params(labelsize=FONT_SIZE + 0.5)
+
     ax.grid(axis="y", linewidth=0.4, linestyle="--", color="#999999")
     ax.set_axisbelow(True)
+
     ax.legend(loc="upper right", ncols=3, fontsize=FONT_SIZE + 1)
     ax.set_title(title, fontsize=FONT_SIZE + 2, weight="bold")
 
@@ -198,11 +226,14 @@ def draw_daily_chart(ax: Axes, daily: pd.DataFrame) -> None:
     """Plot daily average SYS and DIA over time."""
     days = pd.to_datetime(daily.index)
     for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
-        ax.plot(days, daily[col], markersize=2.5, linewidth=1, label=col.upper(),
-                **style)
+        ax.plot(
+            days, daily[col], markersize=2.5, linewidth=1, label=col.upper(), **style
+        )
+
     ax.xaxis.set_major_locator(mdates.AutoDateLocator(maxticks=12))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
     ax.tick_params(axis="x", labelrotation=45)
+
     draw_limits(ax)
     style_axes(ax, daily, "Daily average blood pressure")
 
@@ -218,25 +249,44 @@ def draw_monthly_chart(ax: Axes, daily: pd.DataFrame) -> None:
     monthly = stats.monthly_means(daily)
     x = list(range(len(monthly)))
     many = len(monthly) > 12
-    ax.bar(x, monthly["sys"] - monthly["dia"], bottom=monthly["dia"], width=0.55,
-           color=BAR_FILL, edgecolor="#808080", linewidth=0.5, zorder=2)
-    for col, style, va, dy in (("sys", SYS_STYLE, "bottom", 3),
-                               ("dia", DIA_STYLE, "top", -3)):
-        ax.plot(x, monthly[col], linestyle="none", marker="_",
-                markersize=12 if many else 22, markeredgewidth=2.5,
-                color=style["color"], label=col.upper(), zorder=3)
+
+    ax.bar(
+        x, monthly["sys"] - monthly["dia"], bottom=monthly["dia"], width=0.55,
+        color=BAR_FILL, edgecolor="#808080", linewidth=0.5, zorder=2
+    )
+
+    # Cap each bar end and print its value above SYS and below DIA
+    for col, style, va, dy in (
+        ("sys", SYS_STYLE, "bottom", 3),
+        ("dia", DIA_STYLE, "top", -3),
+    ):
+        ax.plot(
+            x, monthly[col], linestyle="none", marker="_",
+            markersize=12 if many else 22, markeredgewidth=2.5, color=style["color"],
+            label=col.upper(), zorder=3
+        )
+
         for i, value in zip(x, monthly[col]):
-            ax.annotate(f"{round_half_up(value)}", (i, value), xytext=(0, dy),
-                        textcoords="offset points", ha="center", va=va,
-                        fontsize=FONT_SIZE + (1 if many else 2.5), weight="bold",
-                        color=style["color"])
-    labels = [
-        f"{MONTHS[p.month - 1]}\n{p.year}" if i == 0 or p.month == 1
-        else MONTHS[p.month - 1]
-        for i, p in enumerate(monthly.index)
-    ]
+            ax.annotate(
+                f"{round_half_up(value)}",
+                (i, value),
+                xytext=(0, dy),
+                textcoords="offset points",
+                ha="center",
+                va=va,
+                fontsize=FONT_SIZE + (1 if many else 2.5),
+                weight="bold",
+                color=style["color"],
+            )
+
+    labels = [(
+        f"{MONTHS[p.month - 1]}\n{p.year}"
+        if i == 0 or p.month == 1 else MONTHS[p.month - 1]
+    ) for i, p in enumerate(monthly.index)]
     ax.set_xticks(x, labels)
     ax.set_xlim(-0.6, len(x) - 0.4)
+
+    # Replace the shared legend: two entries and smaller cap markers
     style_axes(ax, daily, "Monthly average blood pressure")
     ax.legend(loc="upper right", ncols=2, fontsize=FONT_SIZE + 1, markerscale=0.6)
 
@@ -250,16 +300,24 @@ def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> 
         y = 0.958 - i * 0.014
         fig.text(0.12, y, label, ha="right", fontsize=FONT_SIZE + 2, weight="bold")
         fig.text(0.125, y, value, ha="left", fontsize=FONT_SIZE + 2)
-    fig.text(0.95, 0.955, "Daily blood pressure", ha="right",
-             fontsize=FONT_SIZE + 7, weight="bold")
-    fig.text(0.95, 0.932, f"{czech_date(first)} – {czech_date(last)}", ha="right",
-             fontsize=FONT_SIZE + 3)
+
+    fig.text(
+        0.95, 0.955, "Daily blood pressure", ha="right", fontsize=FONT_SIZE + 7,
+        weight="bold"
+    )
+
+    fig.text(
+        0.95, 0.932, f"{czech_date(first)} – {czech_date(last)}", ha="right",
+        fontsize=FONT_SIZE + 3
+    )
 
 
 def footer(fig: Figure, page: int, total: int) -> None:
     """Write the creation date and page number at the bottom right."""
-    fig.text(0.95, 0.022, f"Created {date.today():%d.%m.%Y} · page {page}/{total}",
-             ha="right", fontsize=FONT_SIZE - 0.5, color="gray")
+    fig.text(
+        0.95, 0.022, f"Created {date.today():%d.%m.%Y} · page {page}/{total}",
+        ha="right", fontsize=FONT_SIZE - 0.5, color="gray"
+    )
 
 
 #------------------------------------------------------------------------------
@@ -282,6 +340,7 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
     daily = stats.daily_means(master, start, end)
     if daily.empty:
         raise ValueError(f"No readings between {start} and {end}.")
+
     summary = stats.period_mean(daily)
     rows = daily.iloc[::-1]
 
@@ -290,16 +349,15 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
     rest = rows.iloc[FIRST_PAGE_ROWS:]
     per_page = NEXT_PAGE_ROWS * NEXT_PAGE_COLUMNS
     pages = [rest.iloc[i:i + per_page] for i in range(0, len(rest), per_page)]
+    total = 1 + len(pages)
 
     data.REPORTS.mkdir(parents=True, exist_ok=True)
     path = data.REPORTS / f"BP_{daily.index[0]}_{daily.index[-1]}.pdf"
-    total = 1 + len(pages)
     with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
         # 2. First page: header, summary, charts, table start
         fig = Figure(figsize=A4)
         draw_header(fig, load_profile(), daily.index[0], daily.index[-1])
-        draw_table(fig.add_axes((0.05, 0.03, 0.32, 0.88)), blocks[0],
-                   FIRST_PAGE_ROWS)
+        draw_table(fig.add_axes((0.05, 0.03, 0.32, 0.88)), blocks[0], FIRST_PAGE_ROWS)
         draw_summary(fig.add_axes((0.45, 0.875, 0.5, 0.03)), daily, summary)
         draw_daily_chart(fig.add_axes((0.47, 0.5, 0.49, 0.31)), daily)
         draw_monthly_chart(fig.add_axes((0.47, 0.07, 0.49, 0.33)), daily)
@@ -314,6 +372,8 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
                 if not block.empty:
                     ax = fig.add_axes((0.05 + c * 0.31, 0.04, 0.28, 0.92))
                     draw_table(ax, block, NEXT_PAGE_ROWS)
+
             footer(fig, n, total)
             pdf.savefig(fig)
+
     return path
