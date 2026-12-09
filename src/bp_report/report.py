@@ -352,7 +352,7 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
     total = 1 + len(pages)
 
     data.REPORTS.mkdir(parents=True, exist_ok=True)
-    path = data.REPORTS / f"BP_{daily.index[0]}_{daily.index[-1]}.pdf"
+    path = data.REPORTS / f"BP_report_{daily.index[0]}_to_{daily.index[-1]}.pdf"
     with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
         # 2. First page: header, summary, charts, table start
         fig = Figure(figsize=A4)

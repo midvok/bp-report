@@ -250,7 +250,7 @@ def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
 
     # 3. Save the page
     data.REPORTS.mkdir(parents=True, exist_ok=True)
-    path = data.REPORTS / f"BP_trend_{daily.index[0][:4]}_{daily.index[-1][:4]}.pdf"
+    path = data.REPORTS / f"BP_trend_{daily.index[0][:4]}_to_{daily.index[-1][:4]}.pdf"
     with PdfPages(path, metadata={"Title": "Long-term blood pressure trend"}) as pdf:
         pdf.savefig(fig)
 

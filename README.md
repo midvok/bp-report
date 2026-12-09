@@ -22,6 +22,8 @@ bp-report/
 │   ├── stats.py      # Daily, monthly and yearly averages
 │   ├── report.py     # PDF report for a date range
 │   └── trend.py      # One-page long-term trend report
+├── docs/
+│   └── data-format.md # Import, master and events table format
 ├── .env.example      # Template for the data folder path
 ├── .env              # Your data folder path (not committed)
 └── pyproject.toml
@@ -34,8 +36,8 @@ Set the data folder path as `BP_HOME` in `.env` in the repository root (copy `.e
 ```
 BP-Reports/
 ├── data/
-│   ├── inbox/        # Drop new Omron exports here
-│   ├── imported/     # Imported exports, renamed to <first date>_<last date>
+│   ├── inbox/        # Drop new exports and import files here
+│   ├── imported/     # Imported files, named <first date>_to_<last date>_<source>
 │   └── bp.csv        # Master table with all readings
 ├── reports/          # Generated PDF reports
 ├── excel/            # Old Excel workflow (legacy workbook, old exports)
@@ -65,14 +67,7 @@ bp import
 
 ### Pre-processing
 
-Each export is first normalized into the master table format:
-
-- **Sheet**: `.xlsx` exports are read from the `BP Readings` sheet, `.csv` exports as they are.
-- **Columns**: matched by header name without the unit (e.g. `Systolic (mmHg)` → `sys`). Extra columns such as `Symptoms`, `Device` or `Notes` are ignored.
-- **Dates**: text dates (`05 Dec 2026`), Excel dates and timestamps are all converted to `YYYY-MM-DD`.
-- **Times**: cut to `HH:MM`, so the CSV and XLSX copies of the same export match exactly.
-- **Incomplete rows**: rows without a date, SYS or DIA are dropped. A missing time or pulse is kept.
-- **Unknown files**: a file without the required columns is **_skipped with a warning_** and stays in the inbox.
+Each export is first normalized into the master table format: headers are matched case-insensitively without their unit, dates become `YYYY-MM-DD`, times `HH:MM`, and incomplete or implausible rows are dropped. A file without the required columns is **_skipped with a warning_** and stays in the inbox. See [Data format](docs/data-format.md) for the full rules.
 
 ### Merging
 
@@ -80,24 +75,16 @@ The normalized readings are then merged into `bp.csv`:
 
 - **Duplicates**: a reading is identified by **date, time, SYS and DIA**, so overlapping exports are counted only once.
 - **Pulse wins**: when a reading appears twice, the copy with a pulse value is kept (Omron exports beat legacy rows).
+- **Newest wins**: if both copies have a pulse, the newly imported copy is kept, so re-importing an export updates the device and flags of existing rows.
 - **All or nothing**: all files are loaded and merged in memory before anything is written. `bp.csv` is replaced atomically, so a crash **_never leaves a half-written file_** or a half-empty inbox.
-- **Archiving**: after a successful import, inbox files are moved to `data/imported/` and renamed after their first and last reading date (e.g. `2026-06-09_2026-12-05.xlsx`).
+- **Archiving**: after a successful import, inbox files are moved to `data/imported/` and renamed after their first and last reading date and their source (e.g. `2026-06-09_to_2026-12-05_omron.csv`).
 
 > [!tip]
 > **bp** does not back up `bp.csv`. Copy it before larger imports (e.g. `bp_backup_2026-12-07.csv`).
 
 ### Master table
 
-`data/bp.csv` holds one row per reading, sorted by date and time:
-
-| Column   | Description                                      |
-| :------- | :----------------------------------------------- |
-| `date`   | Date of the reading (`YYYY-MM-DD`).              |
-| `time`   | Time of the reading (`HH:MM`, empty if unknown). |
-| `sys`    | Systolic pressure (mmHg).                        |
-| `dia`    | Diastolic pressure (mmHg).                       |
-| `pulse`  | Pulse (bpm, may be empty).                       |
-| `source` | Origin of the reading: `omron` or `legacy`.      |
+`data/bp.csv` holds one row per reading, sorted by date and time: date, time, SYS, DIA, pulse, source, device and the quality flags `ihb`, `movement` and `cuff_error`. See [Data format](docs/data-format.md#master-table) for all columns and value formats.
 
 ## Usage
 
@@ -107,8 +94,7 @@ bp COMMAND [ARGS] [OPTIONS]
 
 **Commands**:
 
-- [`bp import [FILE...]`](#bp-import-file): Merge Omron exports into `bp.csv`.
-- [`bp legacy WORKBOOK`](#bp-legacy-workbook): Merge readings from the old Excel workbook into `bp.csv`.
+- [`bp import [FILE...]`](#bp-import-file): Merge Omron exports and other import files into `bp.csv`.
 - [`bp stats`](#bp-stats): Print daily averages and the period average.
 - [`bp report`](#bp-report): Write the PDF report for a date range.
 - [`bp trend`](#bp-trend): Write the one-page long-term trend report.
@@ -129,22 +115,16 @@ bp trend --from 2023
 
 ### `bp import [FILE...]`
 
-Merges Omron exports into `bp.csv` (see [Importing Omron exports](#importing-omron-exports)).
+Merges Omron exports and other import files into `bp.csv` (see [Importing Omron exports](#importing-omron-exports) and [Data format](docs/data-format.md)).
 
 - **Without `FILE`**: imports every `.csv` and `.xlsx` file in `data/inbox/` and moves them to `data/imported/`.
 - **With `FILE`**: imports the given files but **_leaves them in place_**.
+- `--source NAME`: source label for readings without their own `source` column; default: `omron`.
 
-Prints the number of readings and new readings per file, and the new total in `bp.csv`.
+Prints the number of readings and new readings per file, the implausible readings it skipped, and the new total in `bp.csv`.
 
----
-
-### `bp legacy WORKBOOK`
-
-Merges the `BP Data` sheet of the old Excel workbook (e.g. `excel/Blood Pressure.xlsx`) into `bp.csv`, with `source` set to `legacy`. It uses the same pre-processing and merging as `bp import`, so it is safe to run again.
-
-```bash
-bp legacy "$BP_HOME/excel/Blood Pressure.xlsx"
-```
+> [!tip]
+> `data/imported/` holds every imported file, including the old workbook readings, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
 
 ---
 
@@ -159,7 +139,7 @@ Prints the average SYS and DIA of each day with the number of readings, followed
 
 ### `bp report`
 
-Writes an A4 PDF report for a date range to `reports/BP_<first day>_<last day>.pdf`, named after the first and last day with readings.
+Writes an A4 PDF report for a date range to `reports/BP_report_<first day>_to_<last day>.pdf`, named after the first and last day with readings.
 
 - `--from DATE`: First day (`YYYY-MM-DD`); default: 90 days before `--to`.
 - `--to DATE`: Last day (`YYYY-MM-DD`); default: last reading.
@@ -176,7 +156,7 @@ The report is in **Czech** and contains:
 
 ### `bp trend`
 
-Writes a one-page A4 landscape report of the long-term trend to `reports/BP_trend_<first year>_<last year>.pdf`.
+Writes a one-page A4 landscape report of the long-term trend to `reports/BP_trend_<first year>_to_<last year>.pdf`.
 
 - `--from YEAR`: First year; default: first year with readings.
 - `--to YEAR`: Last year; default: last year with readings.

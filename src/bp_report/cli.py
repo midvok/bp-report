@@ -1,35 +1,37 @@
 """
-bp - Import Omron blood pressure exports and summarize them.
+bp - Import blood pressure exports and summarize them.
 
 Usage:
-    bp import [FILE ...]
-    bp legacy WORKBOOK
+    bp import [FILE ...] [--source NAME]
     bp stats [--from DATE] [--to DATE]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
 
 Args:
-    import:  Merge exports into bp.csv. Without FILE, imports every CSV/XLSX in
-             data/inbox/ and moves it to data/imported/ under a date-sortable
-             name. Given FILEs are imported but left in place.
-    legacy:  Merge the "BP Data" sheet of the old Excel workbook into bp.csv.
-    stats:   Print daily averages and the average of daily averages.
-    report:  Write the PDF report to reports/BP_<first day>_<last day>.pdf.
-    trend:   Write the long-term trend report (one page, all years by
-             default) to reports/BP_trend_<first year>_<last year>.pdf.
-    --from:  First date of the period (YYYY-MM-DD); default: first reading
-             (stats) or 90 days before --to (report).
-    --to:    Last date of the period (YYYY-MM-DD); default: last reading.
+    import:   Merge import files into bp.csv. Without FILE, imports every
+              CSV/XLSX in data/inbox/ and moves it to data/imported/ under a
+              date-sortable name. Given FILEs are imported but left in place.
+    stats:    Print daily averages and the average of daily averages.
+    report:   Write the PDF report to
+              reports/BP_report_<first day>_to_<last day>.pdf.
+    trend:    Write the long-term trend report (one page, all years by
+              default) to reports/BP_trend_<first year>_to_<last year>.pdf.
+    --source: Source label for readings without their own "source" column;
+              default: omron.
+    --from:   First date of the period (YYYY-MM-DD); default: first reading
+              (stats) or 90 days before --to (report).
+    --to:     Last date of the period (YYYY-MM-DD); default: last reading.
 
 Examples:
     bp import
-    bp legacy "Blood Pressure.xlsx"
+    bp import --source wrist wrist-monitor.csv
     bp stats --from 2026-06-01 --to 2026-12-06
     bp report --from 2026-06-01
     bp trend --from 2023
 
 All paths are relative to the data folder set by BP_HOME in the .env file
 in the repo root (see .env.example); a BP_HOME environment variable wins.
+The file formats are specified in docs/data-format.md.
 """
 
 import argparse
@@ -43,11 +45,12 @@ from bp_report import data, report, stats, trend
 #------------------------------------------------------------------------------
 # - All files are loaded and merged before anything is written or moved, so a
 #   crash aborts the run without changing bp.csv or the inbox.
-# - Files without the expected columns (e.g. hand-edited copies) are skipped
-#   with a warning and stay in the inbox.
+# - Files that don't match the import format are skipped with a warning and
+#   stay in the inbox.
+# - Implausible readings are listed on stderr; the rest of the file is merged.
 #------------------------------------------------------------------------------
-def cmd_import(files: list[Path]) -> None:
-    """Merge the given exports (or the inbox) into bp.csv."""
+def cmd_import(files: list[Path], source: str) -> None:
+    """Merge the given import files (or the inbox) into bp.csv."""
     from_inbox = not files
     if from_inbox:
         data.INBOX.mkdir(parents=True, exist_ok=True)
@@ -64,7 +67,7 @@ def cmd_import(files: list[Path]) -> None:
     loaded = []
     for path in files:
         try:
-            readings = data.load_export(path)
+            readings, rejected = data.load_export(path, source)
         except ValueError as err:
             print(f"SKIPPED {path.name}: {err}", file=sys.stderr)
             continue
@@ -73,6 +76,11 @@ def cmd_import(files: list[Path]) -> None:
         loaded.append((path, readings))
         print(f"{path.name}: {len(readings)} readings, {added} new")
 
+        if not rejected.empty:
+            print(f"  {len(rejected)} implausible readings skipped:", file=sys.stderr)
+            cols = ["date", "time", "sys", "dia", "pulse"]
+            print(rejected[cols].to_string(index=False), file=sys.stderr)
+
     # 2. Save, then archive the inbox files
     data.write_master(master)
     print(f"bp.csv: {len(master)} readings")
@@ -80,16 +88,6 @@ def cmd_import(files: list[Path]) -> None:
     if from_inbox:
         for path, readings in loaded:
             print(f"  -> {data.archive(path, readings).relative_to(data.HOME)}")
-
-
-def cmd_legacy(workbook: Path) -> None:
-    """Merge the legacy Excel sheet into bp.csv."""
-    readings = data.load_legacy(workbook)
-    master, added = data.merge(data.read_master(), readings)
-    data.write_master(master)
-
-    print(f"{workbook.name}: {len(readings)} readings, {added} new")
-    print(f"bp.csv: {len(master)} readings")
 
 
 def cmd_stats(start: str | None, end: str | None) -> None:
@@ -137,11 +135,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="bp", description=__doc__.split("\n")[1])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("import", help="merge exports into bp.csv")
+    p = sub.add_parser("import", help="merge import files into bp.csv")
     p.add_argument("files", nargs="*", type=Path, metavar="FILE")
-
-    p = sub.add_parser("legacy", help="merge the old Excel workbook into bp.csv")
-    p.add_argument("workbook", type=Path)
+    p.add_argument("--source", default="omron", metavar="NAME")
 
     # Stats and report share the same date range options
     for name, text in (("stats", "print daily and period averages"),
@@ -157,9 +153,7 @@ def main() -> None:
     # Dispatch to the chosen command
     args = parser.parse_args()
     if args.command == "import":
-        cmd_import(args.files)
-    elif args.command == "legacy":
-        cmd_legacy(args.workbook)
+        cmd_import(args.files, args.source)
     elif args.command == "stats":
         cmd_stats(args.start, args.end)
     elif args.command == "report":
