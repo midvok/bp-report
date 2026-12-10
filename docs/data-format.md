@@ -7,11 +7,16 @@ This document specifies the files **bp** reads and writes: the **import table** 
 
 ## Overview
 
-| Table  | Location                     | Written by         | Purpose                                     |
+| Table  | Location in `BP_HOME`        | Written by         | Purpose                                     |
 | :----- | :--------------------------- | :----------------- | :------------------------------------------ |
 | Import | `data/inbox/*.csv`, `*.xlsx` | Device app or user | New readings to merge into the master table |
 | Master | `data/bp.csv`                | `bp import`        | All readings, one row each                  |
 | Events | `data/events.csv`            | User, by hand      | Medication changes, doctor visits and notes |
+
+All locations are relative to the **data folder**, not to the repository. Its path is set as `BP_HOME` in `.env` in the repository root, and a `BP_HOME` environment variable overrides it (see [Code and data folders](../README.md#code-and-data-folders)).
+
+> [!important]
+> The tables hold health data, so they live **_outside the repository on purpose_**. The data folder can be synced to cloud storage, and the code can be shared without exposing any readings.
 
 ## Import table
 
