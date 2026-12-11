@@ -14,6 +14,7 @@ import math
 import tomllib
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import matplotlib.dates as mdates
 import pandas as pd
@@ -21,6 +22,7 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.transforms import Bbox
 
 from bp_report import data, stats
 
@@ -44,8 +46,12 @@ HEADER_FILL = "#dbe5f1"
 BAR_FILL = "#eeeeee"
 
 # Dark red vs. medium blue print as dark vs. medium grey; markers differ too
-SYS_STYLE = {"color": "#b2182b", "marker": "o"}
-DIA_STYLE = {"color": "#4393c3", "marker": "s", "markerfacecolor": "white"}
+SYS_STYLE: dict[str, Any] = {"color": "#b2182b", "marker": "o"}
+DIA_STYLE: dict[str, Any] = {
+    "color": "#4393c3",
+    "marker": "s",
+    "markerfacecolor": "white",
+}
 LIMIT_DASHES = (0, (8, 4))  # Long dashes: 8 pt line, 4 pt gap
 
 # Czech day and month abbreviations for the table and the monthly chart
@@ -119,6 +125,7 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
 
     cells, fills, texts = [], [], []
     for day, row in rows.iterrows():
+        day = str(day)
         weekday = WEEKDAYS[date.fromisoformat(day).weekday()]
         cells.append([
             czech_date(day), weekday, row["count"],
@@ -139,7 +146,7 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
         colLabels=["Date", "Day", "Count", "SYS", "DIA"],
         colWidths=[0.32, 0.14, 0.16, 0.19, 0.19],
         cellLoc="right",
-        bbox=[0, 1 - height, 1, height],
+        bbox=Bbox.from_bounds(0, 1 - height, 1, height),
     )
 
     table.auto_set_font_size(False)
@@ -169,7 +176,7 @@ def draw_summary(ax: Axes, daily: pd.DataFrame, summary: dict) -> None:
         ]],
         colLabels=["Start Date", "End Date", "Count Days", "SYS", "DIA"],
         cellLoc="center",
-        bbox=[0, 0, 1, 1],
+        bbox=Bbox.from_bounds(0, 0, 1, 1),
     )
 
     table.auto_set_font_size(False)
@@ -266,7 +273,7 @@ def draw_monthly_chart(ax: Axes, daily: pd.DataFrame) -> None:
             label=col.upper(), zorder=3
         )
 
-        for i, value in zip(x, monthly[col]):
+        for i, value in zip(x, monthly[col], strict=True):
             ax.annotate(
                 f"{round_half_up(value)}",
                 (i, value),

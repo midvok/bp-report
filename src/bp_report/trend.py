@@ -9,17 +9,26 @@ year. All values are based on daily averages.
 import textwrap
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import matplotlib.dates as mdates
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+from matplotlib.transforms import Bbox
 
 from bp_report import data, stats
 from bp_report.report import (
-    DIA_STYLE, FONT_SIZE, HEADER_FILL, SYS_STYLE, czech_date, draw_limits, load_profile,
-    round_half_up, shade
+    DIA_STYLE,
+    FONT_SIZE,
+    HEADER_FILL,
+    SYS_STYLE,
+    czech_date,
+    draw_limits,
+    load_profile,
+    round_half_up,
+    shade,
 )
 
 A4_LANDSCAPE = (11.69, 8.27)  # Inches
@@ -33,7 +42,8 @@ YEAR_SHADE_RANGE = {"sys": (120, 150), "dia": (75, 95)}
 
 def quarter_centers(quarters: pd.DataFrame) -> pd.DatetimeIndex:
     """Return the middle date of each quarter, used as its x position."""
-    return quarters.index.to_timestamp(how="start") + pd.Timedelta(days=45)
+    index = cast(pd.PeriodIndex, quarters.index)
+    return index.to_timestamp(how="start") + pd.Timedelta(days=45)
 
 
 #------------------------------------------------------------------------------
@@ -114,19 +124,19 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
     ax.axis("off")
 
     years = years.dropna(subset=["days"])
-    change = years[["sys", "dia"]].diff()
+    years = years.assign(sys_change=years["sys"].diff(), dia_change=years["dia"].diff())
 
     cells, fills, texts = [], [], []
     for period, row in years.iterrows():
-        delta = change.loc[period]
+        period = cast(pd.Period, period)
         cells.append([
             str(period.year),
             f"{row['days']:.0f}",
             f"{row['sys']:.1f}",
             f"{row['dia']:.1f}",
             (
-                "" if pd.isna(delta["sys"]) else
-                f"{signed(delta['sys'])} / {signed(delta['dia'])}"
+                "" if pd.isna(row["sys_change"]) else
+                f"{signed(row['sys_change'])} / {signed(row['dia_change'])}"
             ),
             f"{round_half_up(row['sys_q1'])}–{round_half_up(row['sys_q3'])} / "
             f"{round_half_up(row['dia_q1'])}–{round_half_up(row['dia_q3'])}",
@@ -151,7 +161,7 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
         ],
         colWidths=[0.08, 0.12, 0.09, 0.09, 0.18, 0.23, 0.16],
         cellLoc="center",
-        bbox=[0, 1 - height, 1, height],
+        bbox=Bbox.from_bounds(0, 1 - height, 1, height),
     )
 
     table.auto_set_font_size(False)

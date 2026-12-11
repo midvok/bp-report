@@ -1,6 +1,6 @@
 # Developer Notes
 
-This document explains how **bp** is set up, run and built: the **uv** workflow, the package layout, the data flow and the libraries behind the PDF reports. For usage see the [README](../README.md), for the file formats see [Data format](data-format.md) and for the formulas behind the numbers see [Statistics](statistics.md).
+This document explains how **bp** is set up, run and built: the **uv** workflow, the code tools, the package layout, the data flow and the libraries behind the PDF reports. For usage see the [README](../README.md), for the file formats see [Data format](data-format.md) and for the formulas behind the numbers see [Statistics](statistics.md).
 
 ## Project setup with uv
 
@@ -38,7 +38,7 @@ bp-report/
 
 - **Requirements and versions**: `pyproject.toml` says what the project needs (e.g. `pandas>=3.1.2`), and `uv.lock` records what was actually installed. Committing the lock file gives **_the same versions on every machine_**.
 - **Disposable venv**: `.venv/` can be deleted at any time; `uv sync` rebuilds it from the lock file.
-- **Dependency groups**: `[dependency-groups] dev` holds tools that are only needed for development (**JupyterLab**, **spyder-kernels**). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
+- **Dependency groups**: `[dependency-groups] dev` holds tools that are only needed for development (**JupyterLab**, **spyder-kernels**, and the code tools **yapf**, **Ruff** and **Pyright**). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
 
 #### pyproject.toml
 
@@ -68,22 +68,52 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [                                  # Development tools only
     "jupyterlab>=4.6.7",
+    "pandas-stubs>=3.1.2.261202",
+    "pyright>=1.1.414",
+    "ruff>=0.17.7",
     "spyder-kernels>=3.1.7",
+    "yapf>=0.43.0",
 ]
 ```
 
 ### Why a uv project instead of a script
 
-A single `script.py` run with `python script.py` is fine for a quick job. Once it needs third-party packages, though, it either depends on whatever happens to be installed on the machine, or you have to manage a virtual environment yourself with tools such as **venv**, **virtualenv**, **pip-tools**, **Poetry** or **Pipenv**. A **uv** project covers all of this with one tool and makes everything it needs explicit:
+A standalone `script.py` (run with `python script.py`) is fine for a quick job. Once it needs third-party packages, you either rely on whatever is installed globally or juggle separate tools (such as **venv**, **virtualenv**, **pip-tools**, **Poetry** or **Pipenv**). A **uv** project handles all of this explicitly in one tool:
 
-- **One-command setup**: `uv sync` installs the right Python and every dependency, so a new machine is ready in seconds.
+- **One-command setup**: `uv sync` installs the right Python and all dependencies, so a new machine is ready in seconds.
 - **Same versions everywhere**: the lock file pins every package, so code that works today still works next year and on another computer.
 - **Isolated**: packages live in the project's `.venv/`, not in the system Python. Upgrading one project can't break another one or the system's own tools.
-- **No activation**: `uv run` always uses the project environment and syncs it first, so **_a forgotten or outdated venv is impossible_**.
-- **A real command**: `bp` is installed as a command with subcommands and `--help`, instead of `python path/to/script.py`.
+- **No manual activation**: `uv run` syncs and uses the project environment automatically, so **_no forgotten or stale venvs_**.
+- **A real CLI**: Run `bp` directly with subcommands and `--help` instead of `python path/to/script.py`.
 - **Room to grow**: the code is split into modules that import each other (`from bp_report import stats`), which works reliably only in an installed package.
 
-Running a module file directly (`python src/bp_report/cli.py`) therefore doesn't work: the system Python lacks the dependencies, and the imports between the modules fail.
+Running a module file directly (`python src/bp_report/cli.py`) therefore doesn't work: system Python lacks the dependencies, and internal imports will fail.
+
+## Running and installing bp
+
+**bp** runs in the project environment in `.venv/`, which **uv** creates and keeps up to date. There is no need to activate it: `uv run` uses it for every command.
+
+### Setting up the environment
+
+The only requirement is **uv** (see [Installing uv](https://docs.astral.sh/uv/getting-started/installation/)). If the Python version set in `.python-version` is missing, uv downloads it.
+
+```bash
+# 1. Go to the repository folder
+cd bp-report
+
+# 2. Create .env, then set BP_HOME in it to the data folder
+cp .env.example .env
+
+# 3. Create .venv with Python, the dependencies, the dev tools and bp itself
+uv sync
+
+# 4. Check that it runs
+uv run bp --help
+```
+
+`uv sync` installs the exact versions from `uv.lock`, so every machine gets the same environment. After pulling changes there is no need to rerun it: `uv run` syncs `.venv` before every run.
+
+### Running bp in the project environment
 
 Ways to run **bp** in the project environment:
 
@@ -141,7 +171,7 @@ uv tool uninstall bp-report
 > [!note]
 > Inside the repo, `uv run bp` needs none of this: it syncs `.venv` with `pyproject.toml` before every run.
 
-### Everyday uv commands
+### uv command reference
 
 #### Project and environment
 
@@ -172,6 +202,66 @@ uv tool uninstall bp-report
 | `uv pip check`                   | Check that the installed packages are compatible            |
 
 The `uv pip` commands look at what is **_actually installed_** in `.venv`; the other commands work with `pyproject.toml` and `uv.lock`. Add packages with `uv add`, not `uv pip install`: `uv pip install` changes only `.venv`, and the next `uv sync` removes the package again.
+
+## Checking and formatting code
+
+Three development tools keep the code consistent and catch mistakes. They use **static analysis**: they read the source code without running it. All three are configured in `pyproject.toml`:
+
+| Tool        | Job                                                                                     | Config section   |
+| :---------- | :-------------------------------------------------------------------------------------- | :--------------- |
+| **yapf**    | **Formatter**: rewrites the layout (line breaks, indentation, spacing)                  | `[tool.yapf]`    |
+| **Ruff**    | **Linter**: finds unused imports, undefined names and common bug patterns               | `[tool.ruff]`    |
+| **Pyright** | **Type checker**: finds values of the wrong type, e.g. `None` where a `str` is required | `[tool.pyright]` |
+
+All three are in the `dev` dependency group, so `uv sync` installs them and `uv run` runs them from `.venv`.
+
+### Running the tools
+
+Run them in this order: format first, so the linter and the type checker see the final code.
+
+```bash
+# 1. Format: preview the changes, then apply them
+uv run yapf --diff src/bp_report/cli.py
+uv run yapf --in-place src/bp_report/cli.py
+
+# 2. Lint
+uv run ruff check src/bp_report/cli.py
+
+# 3. Check types
+uv run pyright src/bp_report/cli.py
+```
+
+For the whole package, pass the folder instead of a file. **yapf** also needs `--recursive`:
+
+```bash
+uv run yapf --diff --recursive src/
+uv run yapf --in-place --recursive src/
+uv run ruff check src/
+uv run pyright src/
+```
+
+> [!tip]
+> Join commands with `;` to run every tool and see all problems at once, e.g. `uv run ruff check src/; uv run pyright src/`. With `&&`, the next tool runs only if the previous one passed.
+
+More **Ruff** commands:
+
+| Command                               | Purpose                                                 |
+| :------------------------------------ | :------------------------------------------------------ |
+| `uv run ruff check --fix src/`        | Fix the issues Ruff can fix itself, e.g. unused imports |
+| `uv run ruff check --statistics src/` | Count the issues per rule                               |
+| `uv run ruff rule B905`               | Explain a rule by its code                              |
+
+### What the configuration does
+
+- **yapf**: PEP 8 style with 88 columns and closing brackets on their own line. The project's `[tool.yapf]` takes precedence over a personal yapf style file, so the code is formatted the same way on every machine.
+- **Ruff**: Ruff's default rules (syntax errors, unused and undefined names) plus **Bugbear** (`B`, likely bugs), import sorting (`I`) and syntax upgrades for Python 3.13 (`UP`).
+- **Pyright**: the `basic` checking level, using the packages in `.venv`. **Pylance**, the Python extension in **VS Code**, is built on Pyright and reads the same section, so the editor and the command line report the same problems. **pandas-stubs** gives Pyright the pandas types; without it, most pandas code shows false errors.
+
+> [!warning]
+> Don't use `ruff format`. It formats like **black** and would **_undo the yapf layout_**, e.g. by putting every argument on its own line.
+
+> [!note]
+> By default, Pylance checks **_only the files open in the editor_**. Run `uv run pyright src/` to see the problems in all modules.
 
 ## Package layout
 

@@ -1,5 +1,8 @@
 # BP Report - Omron Blood Pressure Reports
 
+> [!warning]
+> This project is still a **_work in progress_**.
+
 **bp** is a small command-line tool that imports blood pressure exports from the **OMRON connect** app into one master table and generates printable PDF reports from it. It replaces the old manual **Excel** workflow.
 
 ## Code and data folders
@@ -31,7 +34,7 @@ bp-report/
 
 ### Data folder
 
-Set the data folder path as `BP_HOME` in `.env` in the repository root (copy `.env.example`). A `BP_HOME` environment variable overrides `.env`. All paths below are relative to `BP_HOME`.
+Set the data folder path as `BP_HOME` in `.env` in the repository root (copy `.env.example`). A `BP_HOME` environment variable overrides `.env`. All paths below are relative to `BP_HOME`. The folder itself **_must exist_**; **bp** creates the subfolders on first use.
 
 ```
 BP-Reports/
@@ -165,24 +168,38 @@ The page shows quarterly averages with their typical range (25th to 75th percent
 
 ## Installation
 
-**bp** requires **Python** (>= 3.13) and **uv**.
+This tool (**bp**) only requires **uv** on your machine (see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)). You don't need Python pre-installed—**uv** fetches the required Python version if needed and installs all packages into a local `.venv/` folder, leaving any existing Python untouched.
 
 ```bash
+# 1. Get the code
+git clone https://github.com/midvok/bp-report.git
 cd bp-report
 
-# Set the data folder path
+# 2. Create .env, then set BP_HOME in it to an existing data folder
 cp .env.example .env
 
-# Install dependencies and check that it runs
-uv sync
+# 3. Install bp and its dependencies (omit --no-dev for development setup)
+uv sync --no-dev
+
+# 4. Run bp: show the help, import new exports, write the PDF report
 uv run bp --help
+uv run bp import
+uv run bp report
 ```
 
-To run `bp` from anywhere instead of `uv run bp` inside the repository, install it as an editable **uv** tool:
+- **Without Git**: on the GitHub page, choose **Code → Download ZIP** and unpack it. The folder is named `bp-report-main`; continue with step 2 inside it.
+- **Exports**: `bp import` reads them from `data/inbox/` in the data folder (see [Importing Omron exports](#importing-omron-exports)).
+- **Development**: run `uv sync` without `--no-dev`, which also installs the development tools (see [Developer notes](docs/developer-notes.md#running-and-installing-bp)).
+
+### Global install (optional)
+
+To run `bp` from any folder instead of `uv run bp` inside the repository, install it as an editable **uv** tool from the repository folder:
 
 ```bash
 uv tool install --editable .
 ```
+
+If `bp` isn't found afterwards, run `uv tool update-shell` and open a new terminal; it adds the folder with uv's tool commands to `PATH`.
 
 > [!warning]
 > **bp** reads `.env` from the repository folder, so a global install **_must be editable_**. A regular install cannot find `.env`; in that case, set `BP_HOME` in your shell profile instead.

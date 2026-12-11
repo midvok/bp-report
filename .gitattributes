@@ -1,0 +1,6 @@
+# Keep LF line endings in the repo on every platform
+* text=auto eol=lf
+
+# Show the enclosing function or heading in diff hunk headers
+*.py diff=python
+*.md diff=markdown

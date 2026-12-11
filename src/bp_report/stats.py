@@ -16,8 +16,8 @@ def daily_means(
     Returns:
         A table indexed by date with the columns count, sys and dia.
     """
-    start = start or df["date"].min()
-    end = end or df["date"].max()
+    start = start or str(df["date"].min())
+    end = end or str(df["date"].max())
 
     period = df[df["date"].between(start, end)]
     return period.groupby("date").agg(

@@ -39,7 +39,18 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
+
 from bp_report import data, report, stats, trend
+
+
+def require_home() -> None:
+    """Exit with a hint if the data folder from BP_HOME doesn't exist."""
+    if not data.HOME.is_dir():
+        sys.exit(
+            f"Data folder not found: {data.HOME}\n"
+            f"Create it, or check BP_HOME in {data.ENV_FILE}"
+        )
 
 
 #------------------------------------------------------------------------------
@@ -51,6 +62,8 @@ from bp_report import data, report, stats, trend
 #------------------------------------------------------------------------------
 def cmd_import(files: list[Path], source: str) -> None:
     """Merge the given import files (or the inbox) into bp.csv."""
+    require_home()
+
     from_inbox = not files
     if from_inbox:
         data.INBOX.mkdir(parents=True, exist_ok=True)
@@ -90,9 +103,20 @@ def cmd_import(files: list[Path], source: str) -> None:
             print(f"  -> {data.archive(path, readings).relative_to(data.HOME)}")
 
 
+def load_readings() -> pd.DataFrame:
+    """Read bp.csv, or exit with a hint if there is nothing to summarize."""
+    require_home()
+
+    master = data.read_master()
+    if master.empty:
+        sys.exit(f"No readings in {data.MASTER}; run `bp import` first.")
+
+    return master
+
+
 def cmd_stats(start: str | None, end: str | None) -> None:
     """Print daily averages and the period average."""
-    daily = stats.daily_means(data.read_master(), start, end)
+    daily = stats.daily_means(load_readings(), start, end)
     if daily.empty:
         sys.exit("No readings in this period.")
 
@@ -107,8 +131,8 @@ def cmd_stats(start: str | None, end: str | None) -> None:
 
 def cmd_report(start: str | None, end: str | None) -> None:
     """Write the PDF report and print its path."""
-    master = data.read_master()
-    end = end or master["date"].max()
+    master = load_readings()
+    end = end or str(master["date"].max())
     start = start or (date.fromisoformat(end) - timedelta(days=90)).isoformat()
 
     try:
@@ -120,7 +144,7 @@ def cmd_report(start: str | None, end: str | None) -> None:
 def cmd_trend(first: int | None, last: int | None) -> None:
     """Write the long-term trend report and print its path."""
     try:
-        print(trend.build(data.read_master(), first, last))
+        print(trend.build(load_readings(), first, last))
     except ValueError as err:
         sys.exit(str(err))
 
@@ -132,7 +156,8 @@ def iso_date(text: str) -> str:
 
 def main() -> None:
     """Parse the command line and run the chosen command."""
-    parser = argparse.ArgumentParser(prog="bp", description=__doc__.split("\n")[1])
+    summary = __doc__.split("\n")[1] if __doc__ else None
+    parser = argparse.ArgumentParser(prog="bp", description=summary)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("import", help="merge import files into bp.csv")
