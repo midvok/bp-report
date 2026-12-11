@@ -6,6 +6,7 @@ Usage:
     bp stats [--from DATE] [--to DATE]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
+    bp --version
 
 Args:
     import:   Merge import files into bp.csv. Without FILE, imports every
@@ -37,6 +38,7 @@ The file formats are specified in docs/data-format.md.
 import argparse
 import sys
 from datetime import date, timedelta
+from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
@@ -158,6 +160,9 @@ def main() -> None:
     """Parse the command line and run the chosen command."""
     summary = __doc__.split("\n")[1] if __doc__ else None
     parser = argparse.ArgumentParser(prog="bp", description=summary)
+    parser.add_argument(
+        "-V", "--version", action="version", version=f"%(prog)s {version('bp-report')}"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("import", help="merge import files into bp.csv")

@@ -1,6 +1,6 @@
 [project]
 name = "bp-report"
-version = "0.1.0"
+version = "0.0.1"
 description = "Import Omron blood pressure exports and generate PDF reports"
 readme = "README.md"
 authors = [

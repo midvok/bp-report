@@ -95,6 +95,11 @@ The normalized readings are then merged into `bp.csv`:
 bp COMMAND [ARGS] [OPTIONS]
 ```
 
+**Options**:
+
+- `-h, --help`: Show the help.
+- `-V, --version`: Show the version.
+
 **Commands**:
 
 - [`bp import [FILE...]`](#bp-import-file): Merge Omron exports and other import files into `bp.csv`.
