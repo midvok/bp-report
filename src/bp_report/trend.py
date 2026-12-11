@@ -24,8 +24,8 @@ from bp_report.report import (
     FONT_SIZE,
     HEADER_FILL,
     SYS_STYLE,
-    czech_date,
     draw_limits,
+    format_date,
     load_profile,
     round_half_up,
     shade,
@@ -182,9 +182,9 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
 def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> None:
     """Write the patient block on the left and the title on the right."""
 
-    who = [("Jméno:", profile.get("name", "")),
-           ("Narozen:", czech_date(str(profile.get("birth_date", "")))),
-           ("Přístroj:", profile.get("device", ""))]
+    who = [("Name:", profile.get("name", "")),
+           ("Born:", format_date(str(profile.get("born", "")))),
+           ("Device:", profile.get("device", ""))]
 
     for i, (label, value) in enumerate(who):
         y = 0.955 - i * 0.02
@@ -197,7 +197,7 @@ def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> 
     )
 
     fig.text(
-        0.96, 0.92, f"{czech_date(first)} – {czech_date(last)}", ha="right",
+        0.96, 0.92, f"{format_date(first)} – {format_date(last)}", ha="right",
         fontsize=FONT_SIZE + 3
     )
 
@@ -254,7 +254,7 @@ def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
     )
 
     fig.text(
-        0.96, 0.026, f"Created {date.today():%d.%m.%Y}", ha="right",
+        0.96, 0.026, f"Created {date.today():%Y-%m-%d}", ha="right",
         fontsize=FONT_SIZE - 0.5, color="gray"
     )
 

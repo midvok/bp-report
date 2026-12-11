@@ -22,6 +22,7 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
 from bp_report import data, stats
@@ -54,9 +55,9 @@ DIA_STYLE: dict[str, Any] = {
 }
 LIMIT_DASHES = (0, (8, 4))  # Long dashes: 8 pt line, 4 pt gap
 
-# Czech day and month abbreviations for the table and the monthly chart
-WEEKDAYS = "po út st čt pá so ne".split()
-MONTHS = "led úno bře dub kvě čvn čvc srp zář říj lis pro".split()
+# English day and month abbreviations for the table and the monthly chart
+WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
 def load_profile() -> dict[str, str]:
@@ -68,10 +69,10 @@ def load_profile() -> dict[str, str]:
         return tomllib.load(f)
 
 
-def czech_date(iso: str) -> str:
-    """Format YYYY-MM-DD as DD.MM.YYYY; return other text unchanged."""
+def format_date(iso: str) -> str:
+    """Return YYYY-MM-DD dates unchanged; pass other text through as is."""
     try:
-        return date.fromisoformat(iso).strftime("%d.%m.%Y")
+        return date.fromisoformat(iso).isoformat()
     except ValueError:
         return iso
 
@@ -128,7 +129,7 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
         day = str(day)
         weekday = WEEKDAYS[date.fromisoformat(day).weekday()]
         cells.append([
-            czech_date(day), weekday, row["count"],
+            format_date(day), weekday, row["count"],
             round_half_up(row["sys"]),
             round_half_up(row["dia"])
         ])
@@ -170,8 +171,8 @@ def draw_summary(ax: Axes, daily: pd.DataFrame, summary: dict) -> None:
 
     table = ax.table(
         cellText=[[
-            czech_date(daily.index[0]),
-            czech_date(daily.index[-1]), summary["days"], f"{summary['sys']:.1f}",
+            format_date(daily.index[0]),
+            format_date(daily.index[-1]), summary["days"], f"{summary['sys']:.1f}",
             f"{summary['dia']:.1f}"
         ]],
         colLabels=["Start Date", "End Date", "Count Days", "SYS", "DIA"],
@@ -229,6 +230,27 @@ def style_axes(ax: Axes, daily: pd.DataFrame, title: str) -> None:
     ax.set_title(title, fontsize=FONT_SIZE + 2, weight="bold")
 
 
+#------------------------------------------------------------------------------
+# - Use the MONTHS names instead of strftime, which follows the system locale
+#   and has no portable day-without-leading-zero code.
+# - Add the year on a second line under the first tick and where it changes.
+#------------------------------------------------------------------------------
+class MonthDayFormatter(Formatter):
+    """Label date ticks as "Jun 5", with the year where it starts or changes."""
+
+    def __call__(self, x: float, pos: int | None = None) -> str:
+        d = mdates.num2date(x)
+        return f"{MONTHS[d.month - 1]} {d.day}"
+
+    def format_ticks(self, values: list[float]) -> list[str]:
+        """Label all ticks at once, so each one can see the previous year."""
+        years = [mdates.num2date(x).year for x in values]
+        return [
+            f"{self(x)}\n{year}" if i == 0 or year != years[i - 1] else self(x)
+            for i, (x, year) in enumerate(zip(values, years, strict=True))
+        ]
+
+
 def draw_daily_chart(ax: Axes, daily: pd.DataFrame) -> None:
     """Plot daily average SYS and DIA over time."""
     days = pd.to_datetime(daily.index)
@@ -237,9 +259,8 @@ def draw_daily_chart(ax: Axes, daily: pd.DataFrame) -> None:
             days, daily[col], markersize=2.5, linewidth=1, label=col.upper(), **style
         )
 
-    ax.xaxis.set_major_locator(mdates.AutoDateLocator(maxticks=12))
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m.%Y"))
-    ax.tick_params(axis="x", labelrotation=45)
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(maxticks=8))
+    ax.xaxis.set_major_formatter(MonthDayFormatter())
 
     draw_limits(ax)
     style_axes(ax, daily, "Daily average blood pressure")
@@ -300,9 +321,9 @@ def draw_monthly_chart(ax: Axes, daily: pd.DataFrame) -> None:
 
 def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> None:
     """Write the patient block on the left and the title on the right."""
-    lines = [("Jméno:", profile.get("name", "")),
-             ("Narozen:", czech_date(str(profile.get("birth_date", "")))),
-             ("Přístroj:", profile.get("device", ""))]
+    lines = [("Name:", profile.get("name", "")),
+             ("Born:", format_date(str(profile.get("born", "")))),
+             ("Device:", profile.get("device", ""))]
     for i, (label, value) in enumerate(lines):
         y = 0.958 - i * 0.014
         fig.text(0.12, y, label, ha="right", fontsize=FONT_SIZE + 2, weight="bold")
@@ -314,7 +335,7 @@ def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> 
     )
 
     fig.text(
-        0.95, 0.932, f"{czech_date(first)} – {czech_date(last)}", ha="right",
+        0.95, 0.932, f"{format_date(first)} – {format_date(last)}", ha="right",
         fontsize=FONT_SIZE + 3
     )
 
@@ -322,7 +343,7 @@ def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> 
 def footer(fig: Figure, page: int, total: int) -> None:
     """Write the creation date and page number at the bottom right."""
     fig.text(
-        0.95, 0.022, f"Created {date.today():%d.%m.%Y} · page {page}/{total}",
+        0.95, 0.022, f"Created {date.today():%Y-%m-%d} · page {page}/{total}",
         ha="right", fontsize=FONT_SIZE - 0.5, color="gray"
     )
 

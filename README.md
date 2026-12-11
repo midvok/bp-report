@@ -52,7 +52,7 @@ BP-Reports/
 ```toml
 # Shown in the PDF report header
 name = "Jan Novák"
-birth_date = "1.1.1980"
+born = "1980-01-01"
 device = "Omron Complete"
 ```
 
@@ -152,7 +152,7 @@ Writes an A4 PDF report for a date range to `reports/BP_report_<first day>_to_<l
 - `--from DATE`: First day (`YYYY-MM-DD`); default: 90 days before `--to`.
 - `--to DATE`: Last day (`YYYY-MM-DD`); default: last reading.
 
-The report is in **Czech** and contains:
+The report is in **English** and contains:
 
 - **Page 1**: header with the profile, period summary, chart of daily averages, chart of monthly ranges and the start of the daily table (newest day first).
 - **Further pages**: the rest of the daily table in three columns.

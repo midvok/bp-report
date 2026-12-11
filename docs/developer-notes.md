@@ -241,7 +241,13 @@ uv run pyright src/
 ```
 
 > [!tip]
-> Join commands with `;` to run every tool and see all problems at once, e.g. `uv run ruff check src/; uv run pyright src/`. With `&&`, the next tool runs only if the previous one passed.
+> Join commands with `;` to run every tool and see all problems at once:
+>
+> ```bash
+> uv run ruff check src/; uv run pyright src/
+> # Or specify a particular file
+> f=src/; uv run ruff check "$f"; uv run pyright "$f"
+> ```
 
 More **Ruff** commands:
 
