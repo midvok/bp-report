@@ -1,15 +1,62 @@
+######################
+# OS Generated Files #
+######################
+.directory
+.DS_Store
+ehthumbs.db
+Thumbs.db
+
+#####################
+# IDE Project Files #
+#####################
+# JetBrains IDE
+.idea/
+*.iml
+
+# Vim
+*.swp
+*.swo
+*.swn
+.netrwhist
+Session.vim
+
+# VS Code (keep the shared debug config)
+.vscode/*
+!.vscode/launch.json
+.history/
+*.code-workspace
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Zed
+.zed/
+
+###################
+# AI Config Files #
+###################
+.claude/agent-memory-local/
+.claude/worktrees/
+.claude/settings.local.json
+CLAUDE.local.md
+
+###################
+# Build Artifacts #
+###################
 # Python
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
-
-# Environment
 .venv/
 
+##################
+# Custom Ignores #
+##################
 # Health data must never be committed
 *.csv
 *.xlsx
 *.pdf
 
-# Local settings (data folder path)
+# Local data folder path (template: .env.example)
 .env
