@@ -10,7 +10,6 @@ shading gets steadily darker with higher pressure, and SYS/DIA differ in
 lightness and marker shape.
 """
 
-import math
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -26,6 +25,7 @@ from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
 from bp_report import data, stats
+from bp_report.stats import round_half_up
 
 A4 = (8.27, 11.69)  # Inches, portrait
 FIRST_PAGE_ROWS = 72
@@ -75,11 +75,6 @@ def format_date(iso: str) -> str:
         return date.fromisoformat(iso).isoformat()
     except ValueError:
         return iso
-
-
-def round_half_up(value: float) -> int:
-    """Round like Excel (134.5 -> 135), unlike Python's round-half-to-even."""
-    return math.floor(value + 0.5)
 
 
 #------------------------------------------------------------------------------
@@ -165,15 +160,15 @@ def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
                 cell.set_text_props(ha="left")
 
 
-def draw_summary(ax: Axes, daily: pd.DataFrame, summary: dict) -> None:
+def draw_summary(ax: Axes, daily: pd.DataFrame, summary: pd.Series) -> None:
     """Draw the period table: start, end, number of days and average BP."""
     ax.axis("off")
 
     table = ax.table(
         cellText=[[
             format_date(daily.index[0]),
-            format_date(daily.index[-1]), summary["days"], f"{summary['sys']:.1f}",
-            f"{summary['dia']:.1f}"
+            format_date(daily.index[-1]), f"{summary['days']:.0f}",
+            f"{summary['sys']:.1f}", f"{summary['dia']:.1f}"
         ]],
         colLabels=["Start Date", "End Date", "Count Days", "SYS", "DIA"],
         cellLoc="center",
@@ -369,7 +364,7 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
     if daily.empty:
         raise ValueError(f"No readings between {start} and {end}.")
 
-    summary = stats.period_mean(daily)
+    summary = stats.describe(daily)
     rows = daily.iloc[::-1]
 
     # 1. Split the table into page blocks

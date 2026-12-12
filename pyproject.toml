@@ -1,6 +1,6 @@
 [project]
 name = "bp-report"
-version = "0.0.1"
+version = "0.0.2"
 description = "Import Omron blood pressure exports and generate PDF reports"
 readme = "README.md"
 authors = [
@@ -12,6 +12,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
     "python-dotenv>=1.2.4",
+    "rich>=15.0.0",
 ]
 
 [project.scripts]

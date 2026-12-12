@@ -27,9 +27,9 @@ from bp_report.report import (
     draw_limits,
     format_date,
     load_profile,
-    round_half_up,
     shade,
 )
+from bp_report.stats import round_half_up
 
 A4_LANDSCAPE = (11.69, 8.27)  # Inches
 SPARSE_YEAR_DAYS = 30  # Years with fewer measured days are greyed out

@@ -3,7 +3,7 @@ bp - Import blood pressure exports and summarize them.
 
 Usage:
     bp import [FILE ...] [--source NAME]
-    bp stats [--from DATE] [--to DATE]
+    bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
     bp --version
@@ -12,7 +12,9 @@ Args:
     import:   Merge import files into bp.csv. Without FILE, imports every
               CSV/XLSX in data/inbox/ and moves it to data/imported/ under a
               date-sortable name. Given FILEs are imported but left in place.
-    stats:    Print daily averages and the average of daily averages.
+    stats:    Print an overview with recent, yearly and quarterly averages.
+              With --from, --to, --last or a view option, print one row per
+              day (or per month, quarter or year) and the period summary.
     report:   Write the PDF report to
               reports/BP_report_<first day>_to_<last day>.pdf.
     trend:    Write the long-term trend report (one page, all years by
@@ -22,11 +24,20 @@ Args:
     --from:   First date of the period (YYYY-MM-DD); default: first reading
               (stats) or 90 days before --to (report).
     --to:     Last date of the period (YYYY-MM-DD); default: last reading.
+    --last:   The last N days, months, quarters or years of the view (-n),
+              in calendar units up to --to or the last reading.
+    --daily:  One row per day (-D); the default with --from or --to.
+    --monthly, --quarterly, --yearly:
+              One row per calendar month, quarter or year (-M, -Q, -Y).
 
 Examples:
     bp import
     bp import --source wrist wrist-monitor.csv
+    bp stats
     bp stats --from 2026-06-01 --to 2026-12-06
+    bp stats -M --from 2026-01-01
+    bp stats -D --last 14
+    bp stats -M -n 12
     bp report --from 2026-06-01
     bp trend --from 2023
 
@@ -43,7 +54,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from bp_report import data, report, stats, trend
+from bp_report import console, data, report, stats, trend
 
 
 def require_home() -> None:
@@ -116,19 +127,38 @@ def load_readings() -> pd.DataFrame:
     return master
 
 
-def cmd_stats(start: str | None, end: str | None) -> None:
-    """Print daily averages and the period average."""
-    daily = stats.daily_means(load_readings(), start, end)
+def last_start(end: str, freq: str, count: int) -> str:
+    """Return the first day of the last count periods (D, M, Q or Y) up to end."""
+    first = pd.Period(end, freq) - (count - 1)
+    return first.start_time.date().isoformat()
+
+
+#------------------------------------------------------------------------------
+# - With --last, the start is counted back in calendar units of the view, so
+#   days without readings give fewer rows, and the current period may be
+#   partial.
+#------------------------------------------------------------------------------
+def cmd_stats(
+    start: str | None, end: str | None, freq: str | None, last_n: int | None
+) -> None:
+    """Print the dashboard, or the averages of a period per day, month etc."""
+    master = load_readings()
+    if not (start or end or freq or last_n):
+        console.OUT.print(console.dashboard(master))
+        return
+
+    if last_n:
+        end = end or str(master["date"].max())
+        start = last_start(end, freq or "D", last_n)
+
+    daily = stats.daily_means(master, start, end)
     if daily.empty:
         sys.exit("No readings in this period.")
 
-    print(daily.round(1).to_string())
-
-    summary = stats.period_mean(daily)
-    print(
-        f"\n{daily.index[0]} to {daily.index[-1]}: {summary['days']} days, "
-        f"average {summary['sys']:.0f}/{summary['dia']:.0f} mmHg"
-    )
+    if freq in console.PERIOD_TITLES:
+        console.OUT.print(console.period_view(daily, freq))
+    else:
+        console.OUT.print(console.daily_view(daily))
 
 
 def cmd_report(start: str | None, end: str | None) -> None:
@@ -156,6 +186,13 @@ def iso_date(text: str) -> str:
     return date.fromisoformat(text).isoformat()
 
 
+def positive_int(text: str) -> int:
+    """Validate a whole number of at least 1."""
+    if (value := int(text)) < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1: {value}")
+    return value
+
+
 def main() -> None:
     """Parse the command line and run the chosen command."""
     summary = __doc__.split("\n")[1] if __doc__ else None
@@ -170,11 +207,26 @@ def main() -> None:
     p.add_argument("--source", default="omron", metavar="NAME")
 
     # Stats and report share the same date range options
-    for name, text in (("stats", "print daily and period averages"),
+    for name, text in (("stats", "print the dashboard or daily averages"),
                        ("report", "write the PDF report")):
         p = sub.add_parser(name, help=text)
-        p.add_argument("--from", dest="start", type=iso_date, metavar="DATE")
+        start = p.add_mutually_exclusive_group()
+        start.add_argument("--from", dest="start", type=iso_date, metavar="DATE")
+        if name == "stats":
+            # Only stats can set the start by a count instead of a date
+            start.add_argument(
+                "-n", "--last", dest="last_n", type=positive_int, metavar="N"
+            )
         p.add_argument("--to", dest="end", type=iso_date, metavar="DATE")
+
+    # One view at a time, stored as its pandas period alias, which is also the
+    # short flag ("D" for days)
+    views = sub.choices["stats"].add_mutually_exclusive_group()
+    flags = {"daily": "D", "monthly": "M", "quarterly": "Q", "yearly": "Y"}
+    for flag, freq in flags.items():
+        views.add_argument(
+            f"-{freq}", f"--{flag}", dest="freq", action="store_const", const=freq
+        )
 
     p = sub.add_parser("trend", help="write the long-term trend report")
     p.add_argument("--from", dest="first", type=int, metavar="YEAR")
@@ -185,7 +237,7 @@ def main() -> None:
     if args.command == "import":
         cmd_import(args.files, args.source)
     elif args.command == "stats":
-        cmd_stats(args.start, args.end)
+        cmd_stats(args.start, args.end, args.freq, args.last_n)
     elif args.command == "report":
         cmd_report(args.start, args.end)
     else:
