@@ -2,8 +2,8 @@
 Build the terminal tables of `bp stats`: the dashboard and the daily view.
 
 Styles use only the 16 standard ANSI colors, so the terminal theme decides how
-they look. Values are never colored by level; styles only set labels, headers
-and less important text apart.
+they look. SYS and DIA values can be colored by level; all other styles only
+set labels, headers and less important text apart.
 """
 
 import sys
@@ -24,12 +24,16 @@ from bp_report.stats import HOME_LIMIT, round_half_up
 OUT = Console(color_system="standard" if sys.stdout.isatty() else None, highlight=False)
 
 STYLES = {
+    "default": "",
     "title": "bold red",
     "key": "bold cyan",
+    "link": "bright_blue",
     "header": "bold cyan",
     "label": "cyan",
-    "link": "bright_blue",
     "main": "bold",
+    "normal": "bold cyan",
+    "elevated": "bold yellow",
+    "high": "bold red",
     "meta": "bright_black",
     "border": "bright_black",
 }
@@ -37,8 +41,16 @@ STYLES = {
 RECENT_DAYS = [90, 30, 7]  # In display order, so the latest ends next to the prompt
 RECENT_QUARTERS = 4
 LABEL_WIDTH = len("Last 90 days")  # Same first column, so stacked tables line up
+LEVEL_COLORS = True  # Color SYS and DIA by level; False keeps them plain bold
 SPARSE_SHARE = 0.25  # Rows with fewer measured days than this share are dimmed
-FLAG_NAMES = {"ihb": "IHB", "movement": "movement", "cuff_error": "cuff error"}
+FLAG_NAMES = {
+    "ihb": "IHB",
+    "movement": "movement",
+    "cuff_error": "cuff error",
+}
+
+# Level bounds in mmHg: elevated from the home limit, high above the office limit
+LEVELS = {"sys": (HOME_LIMIT["sys"], 140), "dia": (HOME_LIMIT["dia"], 90)}
 
 # Period views: pandas period alias -> table title and row label format
 PERIOD_TITLES = {"M": "Months", "Q": "Quarters", "Y": "Years"}
@@ -60,9 +72,25 @@ def is_sparse(days: float, first: date, last: date) -> bool:
     return days < SPARSE_SHARE * ((last - first).days + 1)
 
 
-def sys_dia(systolic: float, diastolic: float) -> str:
-    """Format rounded SYS and DIA values as "134 / 87", slashes aligned."""
-    return f"{round_half_up(systolic):>3} / {round_half_up(diastolic)}"
+#------------------------------------------------------------------------------
+# - Levels use the rounded value, so the color always matches the shown number.
+#------------------------------------------------------------------------------
+def level_value(value: float, col: str, colored: bool) -> tuple[str, str]:
+    """Return a rounded SYS or DIA value and its style, for Text.assemble()."""
+    rounded = round_half_up(value)
+    if not (colored and LEVEL_COLORS):
+        return str(rounded), STYLES["main"]
+
+    elevated, high = LEVELS[col]
+    level = "normal" if rounded < elevated else "elevated" if rounded <= high else "high"
+    return str(rounded), STYLES[level]
+
+
+def sys_dia(systolic: float, diastolic: float, colored: bool = True) -> Text:
+    """Format SYS and DIA as "134 / 87": bold numbers, plain slash, aligned."""
+    sys_text, sys_style = level_value(systolic, "sys", colored)
+    dia_text, dia_style = level_value(diastolic, "dia", colored)
+    return Text.assemble((sys_text.rjust(3), sys_style), " / ", (dia_text, dia_style))
 
 
 def change(row: pd.Series, prev: pd.Series | None) -> str:
@@ -95,11 +123,11 @@ def new_table(title: str, label: str, with_change: bool = True) -> Table:
 
     table.add_column(label, style=STYLES["label"], min_width=LABEL_WIDTH)
     table.add_column("Days", justify="right")
-    table.add_column("SYS/DIA", style=STYLES["main"])
+    table.add_column("SYS / DIA")
     if with_change:
         table.add_column("Change", justify="right")
-    table.add_column("25–75 SYS/DIA", justify="right")
-    table.add_column(f"≥{HOME_LIMIT['sys']}/≥{HOME_LIMIT['dia']}", justify="right")
+    table.add_column("Percentile 25–75", justify="right")
+    table.add_column(f"≥{HOME_LIMIT['sys']} / ≥{HOME_LIMIT['dia']}", justify="right")
     return table
 
 
@@ -110,10 +138,11 @@ def add_summary_row(
     cells = [
         label,
         f"{row['days']:.0f}",
-        sys_dia(row["sys"], row["dia"]),
+        sys_dia(row["sys"], row["dia"], colored=not sparse),
         f"{round_half_up(row['sys_q1'])}–{round_half_up(row['sys_q3'])} / "
         f"{round_half_up(row['dia_q1'])}–{round_half_up(row['dia_q3'])}",
-        f"{row['sys_high'] * 100:.0f} % / {row['dia_high'] * 100:.0f} %",
+        # Pad to three characters, so the slashes line up
+        f"{row['sys_high'] * 100:>3.0f} % / {row['dia_high'] * 100:>3.0f} %",
     ]
     if change_text is not None:
         cells.insert(3, change_text)
@@ -134,17 +163,17 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame) -> Table:
     grid.add_column(style=STYLES["key"])
     grid.add_column()
 
-    # Make the path clickable in terminals with OSC 8 hyperlinks
     path = Text(str(data.MASTER), style=STYLES["link"])
     path.stylize(Style(link=data.MASTER.resolve().as_uri()))
-    grid.add_row("File", path)
+    grid.add_row(" File", path)
 
     grid.add_row(
-        "Range",
+        " Range",
         Text.assemble(f"{first} → {last}", (f"  (last reading {ago_text})", meta))
     )
+
     grid.add_row(
-        "Readings",
+        " Readings",
         Text.assemble(
             f"{len(master)} on {len(daily)} days",
             (f"  ({len(daily) / span * 100:.0f} % of days)", meta)
@@ -153,7 +182,7 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame) -> Table:
 
     sources = master["source"].fillna("unknown").value_counts()
     grid.add_row(
-        "Sources", Text(" · ".join(f"{name} {n}" for name, n in sources.items()))
+        " Sources", Text(" · ".join(f"{name} {n}" for name, n in sources.items()))
     )
 
     # Count flags only among readings where the device reported them
@@ -163,7 +192,7 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame) -> Table:
             flagged = int((master[col] == 1).sum())
             flags.append(Text.assemble(f"{name} {flagged}", (f"/{known}", meta)))
 
-    grid.add_row("Flags", Text(" · ").join(flags) if flags else Text("unknown", meta))
+    grid.add_row(" Flags", Text(" · ").join(flags) if flags else Text("unknown", meta))
     return grid
 
 
@@ -252,7 +281,7 @@ def daily_view(daily: pd.DataFrame) -> Group:
     table.add_column("Date", style=STYLES["label"])
     table.add_column("Day", style=STYLES["meta"])
     table.add_column("Count", justify="right")
-    table.add_column("SYS/DIA", style=STYLES["main"])
+    table.add_column("SYS / DIA")
 
     for day, row in daily.iterrows():
         table.add_row(

@@ -169,6 +169,21 @@ $$
 
 The text is white if $L < 0.45$, otherwise black. **Why the weights**: the eye is far more sensitive to green than to blue, so a plain average of R, G and B would rate deep red as too light.
 
+### Terminal level colors
+
+In `bp stats`, the SYS and DIA averages are colored in three levels:
+
+| Level    | SYS     | DIA    | Color  |
+| :------- | :------ | :----- | :----- |
+| Normal   | < 135   | < 85   | cyan   |
+| Elevated | 135–140 | 85–90  | yellow |
+| High     | > 140   | > 90   | red    |
+
+**Why these bounds**: yellow starts at the home limit and red above the office limit, so red means "high even by the doctor's standard". The colors are the terminal theme's own cyan, yellow and red. **Why cyan, not green**: on many dark themes green and yellow look alike, while cyan stays clearly apart from both.
+
+> [!note]
+> Unlike the PDF cell colors, the levels use the **_rounded_** value, so the color always matches the number shown. Sparse rows stay grey and get no level color.
+
 ### Fixed chart scale
 
 All charts use the same y range of **60–180 mmHg**. It is widened only if a value falls outside, keeping 5 mmHg of space around it. **Why**: like the color scale, a fixed scale makes reports comparable; an automatic scale would make a 5 mmHg change look as steep as a 30 mmHg change.
