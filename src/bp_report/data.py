@@ -183,6 +183,13 @@ def implausible(df: pd.DataFrame) -> pd.Series:
     return bad.fillna(False).astype(bool)
 
 
+def default_source(df: pd.DataFrame) -> pd.Series:
+    """Return "omron" for rows from an OMRON device, "legacy" for all others."""
+    device = df.get("device", pd.Series(pd.NA, index=df.index, dtype="string"))
+    omron = device.str.contains("omron", case=False).fillna(False).astype(bool)
+    return pd.Series("legacy", index=df.index, dtype="string").mask(omron, "omron")
+
+
 #------------------------------------------------------------------------------
 # - Headers are matched without case and unit, so "Systolic (mmHg)",
 #   "SYSTOLIC" and "systolic" are the same column; unknown ones are ignored.
@@ -190,16 +197,21 @@ def implausible(df: pd.DataFrame) -> pd.Series:
 #   date part is kept and the time always comes from the time column.
 # - Times are cut to HH:MM, so CSV and XLSX copies of a reading match exactly.
 # - A missing flag column leaves the flag unknown; an empty flag cell means 0.
+# - Rows without a source cell take --source, else "omron" for OMRON devices
+#   and "legacy" for all others.
 # - Rows without date, SYS or DIA are dropped; implausible rows are returned
 #   apart, so the caller can report them.
 #------------------------------------------------------------------------------
-def normalize(raw: pd.DataFrame, source: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def normalize(
+    raw: pd.DataFrame, source: str | None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Convert a raw import table to the master schema.
 
     Args:
         raw:    Table with import headers (see docs/data-format.md).
-        source: Source label for rows without their own "source" value.
+        source: Source label for rows without their own "source" value; None
+                picks one by device.
     Returns:
         A tuple of (readings, implausible rows), both in the master schema.
     Raises:
@@ -236,11 +248,12 @@ def normalize(raw: pd.DataFrame, source: str) -> tuple[pd.DataFrame, pd.DataFram
     if "device" in df:
         df["device"] = clean_text(df["device"]).replace(DEVICE_ALIASES)
 
-    # The file's own source column wins over the given label
+    # The file's own source column wins; then --source, then the device
+    fallback = source or default_source(df)
     if "source" in df:
-        df["source"] = clean_text(df["source"]).fillna(source)
+        df["source"] = clean_text(df["source"]).fillna(fallback)
     else:
-        df["source"] = source
+        df["source"] = fallback
 
     # 3. Drop incomplete rows and split off implausible ones
     df = df.reindex(columns=list(DTYPES)).dropna(subset=["date", "sys", "dia"])
@@ -250,13 +263,14 @@ def normalize(raw: pd.DataFrame, source: str) -> tuple[pd.DataFrame, pd.DataFram
     return df[~bad].reset_index(drop=True), df[bad].reset_index(drop=True)
 
 
-def load_export(path: Path, source: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_export(path: Path, source: str | None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Load one CSV or XLSX import file into the master schema.
 
     Args:
         path:   Import file.
-        source: Source label for rows without their own "source" value.
+        source: Source label for rows without their own "source" value; None
+                picks one by device.
     Returns:
         A tuple of (readings, implausible rows), as from normalize().
     Raises:

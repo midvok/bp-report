@@ -26,13 +26,15 @@ reports/BP_report_*.pdf        ← bp report
 reports/BP_trend_*.pdf         ← bp trend
 ```
 
-| Module      | Role                                                                  |
-| :---------- | :-------------------------------------------------------------------- |
-| `cli.py`    | Command-line parsing; the only module that prints to the terminal     |
-| `data.py`   | Data folder paths, import, normalization and merging of `bp.csv`      |
-| `stats.py`  | All calculations: daily, monthly, quarterly and yearly figures        |
-| `report.py` | Visit report; also shared drawing helpers (colors, shading, rounding) |
-| `trend.py`  | Long-term trend report, reusing the helpers from `report.py`          |
+| Module        | Role                                                                  |
+| :------------ | :-------------------------------------------------------------------- |
+| `cli.py`      | Runs the commands; the only module that prints to the terminal        |
+| `cli_args.py` | Command-line options, argument validators and help texts              |
+| `console.py`  | Terminal output: dashboard and period tables                          |
+| `data.py`     | Data folder paths, import, normalization and merging of `bp.csv`      |
+| `stats.py`    | All calculations: daily, monthly, quarterly and yearly figures        |
+| `report.py`   | Visit report; also shared drawing helpers (colors, shading, rounding) |
+| `trend.py`    | Long-term trend report, reusing the helpers from `report.py`          |
 
 ## Libraries used
 

@@ -1,60 +1,45 @@
 """
-bp - Import blood pressure exports and summarize them.
+bp - Blood pressure report generator.
+
+Merge readings from CSV or XLSX files, print statistics and create PDF
+reports for a period or the long term.
 
 Usage:
-    bp import [FILE ...] [--source NAME]
-    bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y]
+    bp [-h] [-V] COMMAND ...
+    bp import [--source NAME] [FILE ...]
+    bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
-    bp --version
 
-Args:
-    import:   Merge import files into bp.csv. Without FILE, imports every
-              CSV/XLSX in data/inbox/ and moves it to data/imported/ under a
-              date-sortable name. Given FILEs are imported but left in place.
-    stats:    Print an overview with recent, yearly and quarterly averages.
-              With --from, --to, --last or a view option, print one row per
-              day (or per month, quarter or year) and the period summary.
-    report:   Write the PDF report to
-              reports/BP_report_<first day>_to_<last day>.pdf.
-    trend:    Write the long-term trend report (one page, all years by
-              default) to reports/BP_trend_<first year>_to_<last year>.pdf.
-    --source: Source label for readings without their own "source" column;
-              default: omron.
-    --from:   First date of the period (YYYY-MM-DD); default: first reading
-              (stats) or 90 days before --to (report).
-    --to:     Last date of the period (YYYY-MM-DD); default: last reading.
-    --last:   The last N days, months, quarters or years of the view (-n),
-              in calendar units up to --to or the last reading.
-    --daily:  One row per day (-D); the default with --from or --to.
-    --monthly, --quarterly, --yearly:
-              One row per calendar month, quarter or year (-M, -Q, -Y).
+Options:
+    -h, --help     Show help
+    -V, --version  Show the version
+
+Commands:
+    import  Merge import files into the master table `bp.csv`
+    stats   Print statistics in the terminal
+    report  Generate the PDF report for a period
+    trend   Generate the long-term PDF trend report
 
 Examples:
     bp import
-    bp import --source wrist wrist-monitor.csv
-    bp stats
-    bp stats --from 2026-06-01 --to 2026-12-06
-    bp stats -M --from 2026-01-01
-    bp stats -D --last 14
-    bp stats -M -n 12
+    bp stats -M --last 12
     bp report --from 2026-06-01
     bp trend --from 2023
 
-All paths are relative to the data folder set by BP_HOME in the .env file
-in the repo root (see .env.example); a BP_HOME environment variable wins.
-The file formats are specified in docs/data-format.md.
+Run `bp COMMAND -h` for detailed help on a command.
+Paths are relative to the data folder set by `BP_HOME` (see `.env.example`).
+The file formats are specified in `docs/data-format.md`.
 """
 
-import argparse
 import sys
 from datetime import date, timedelta
-from importlib.metadata import version
 from pathlib import Path
 
 import pandas as pd
 
 from bp_report import console, data, report, stats, trend
+from bp_report.cli_args import build_parser
 
 
 def require_home() -> None:
@@ -73,7 +58,7 @@ def require_home() -> None:
 #   stay in the inbox.
 # - Implausible readings are listed on stderr; the rest of the file is merged.
 #------------------------------------------------------------------------------
-def cmd_import(files: list[Path], source: str) -> None:
+def cmd_import(files: list[Path], source: str | None) -> None:
     """Merge the given import files (or the inbox) into bp.csv."""
     require_home()
 
@@ -181,67 +166,22 @@ def cmd_trend(first: int | None, last: int | None) -> None:
         sys.exit(str(err))
 
 
-def iso_date(text: str) -> str:
-    """Validate a YYYY-MM-DD argument."""
-    return date.fromisoformat(text).isoformat()
-
-
-def positive_int(text: str) -> int:
-    """Validate a whole number of at least 1."""
-    if (value := int(text)) < 1:
-        raise argparse.ArgumentTypeError(f"must be at least 1: {value}")
-    return value
-
-
+#------------------------------------------------------------------------------
+# ENTRY POINT
+#------------------------------------------------------------------------------
 def main() -> None:
     """Parse the command line and run the chosen command."""
-    summary = __doc__.split("\n")[1] if __doc__ else None
-    parser = argparse.ArgumentParser(prog="bp", description=summary)
-    parser.add_argument(
-        "-V", "--version", action="version", version=f"%(prog)s {version('bp-report')}"
-    )
-    sub = parser.add_subparsers(dest="command", required=True)
+    args = build_parser().parse_args()
 
-    p = sub.add_parser("import", help="merge import files into bp.csv")
-    p.add_argument("files", nargs="*", type=Path, metavar="FILE")
-    p.add_argument("--source", default="omron", metavar="NAME")
-
-    # Stats and report share the same date range options
-    for name, text in (("stats", "print the dashboard or daily averages"),
-                       ("report", "write the PDF report")):
-        p = sub.add_parser(name, help=text)
-        start = p.add_mutually_exclusive_group()
-        start.add_argument("--from", dest="start", type=iso_date, metavar="DATE")
-        if name == "stats":
-            # Only stats can set the start by a count instead of a date
-            start.add_argument(
-                "-n", "--last", dest="last_n", type=positive_int, metavar="N"
-            )
-        p.add_argument("--to", dest="end", type=iso_date, metavar="DATE")
-
-    # One view at a time, stored as its pandas period alias, which is also the
-    # short flag ("D" for days)
-    views = sub.choices["stats"].add_mutually_exclusive_group()
-    flags = {"daily": "D", "monthly": "M", "quarterly": "Q", "yearly": "Y"}
-    for flag, freq in flags.items():
-        views.add_argument(
-            f"-{freq}", f"--{flag}", dest="freq", action="store_const", const=freq
-        )
-
-    p = sub.add_parser("trend", help="write the long-term trend report")
-    p.add_argument("--from", dest="first", type=int, metavar="YEAR")
-    p.add_argument("--to", dest="last", type=int, metavar="YEAR")
-
-    # Dispatch to the chosen command
-    args = parser.parse_args()
-    if args.command == "import":
-        cmd_import(args.files, args.source)
-    elif args.command == "stats":
-        cmd_stats(args.start, args.end, args.freq, args.last_n)
-    elif args.command == "report":
-        cmd_report(args.start, args.end)
-    else:
-        cmd_trend(args.first, args.last)
+    match args.command:
+        case "import":
+            cmd_import(args.files, args.source)
+        case "stats":
+            cmd_stats(args.start, args.end, args.freq, args.last_n)
+        case "report":
+            cmd_report(args.start, args.end)
+        case "trend":
+            cmd_trend(args.first, args.last)
 
 
 if __name__ == "__main__":

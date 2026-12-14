@@ -157,14 +157,15 @@ The install does three things:
 
 Because of the link, the tool always runs the current code in the repo. Whether a change needs a reinstall depends on what it touches:
 
-| Change                                         | Reinstall | Why                                              |
-| :--------------------------------------------- | :-------- | :----------------------------------------------- |
-| Edit or add a module in `src/bp_report/`       | No        | The tool reads the code from `src/` on every run |
-| Edit `.env`                                    | No        | It is read on every run                          |
-| Add or remove a dependency                     | Yes       | The tool environment has its own packages        |
-| Add or rename a command in `[project.scripts]` | Yes       | The launchers are created at install time        |
-| Move or rename the repo folder                 | Yes       | The link points to the old path                  |
-| Bump the version                               | Yes       | The version is recorded at install time          |
+| Change                                         | Reinstall | Why                                                  |
+| :--------------------------------------------- | :-------- | :--------------------------------------------------- |
+| Edit or add a module in `src/bp_report/`       | No        | The tool reads the code from `src/` on every run     |
+| Edit `.env`                                    | No        | It is read on every run                              |
+| Add or remove a dependency                     | Yes       | The tool environment has its own packages            |
+| Upgrade Python or the packages                 | Yes       | The tool environment has its own Python and packages |
+| Add or rename a command in `[project.scripts]` | Yes       | The launchers are created at install time            |
+| Move or rename the repo folder                 | Yes       | The link points to the old path                      |
+| Bump the version                               | Yes       | The version is recorded at install time              |
 
 ```bash
 # Reinstall after a dependency or command change
@@ -218,37 +219,102 @@ git tag -a "v$(uv version --short)" -m "Version $(uv version --short)"
 git push --follow-tags
 ```
 
+### Upgrading Python and packages
+
+An upgrade touches up to three project files, and **uv** edits only some of them by itself:
+
+| Upgrade                                    | Command                                           | Changes                                        |
+| :----------------------------------------- | :------------------------------------------------ | :--------------------------------------------- |
+| Python patch release, e.g. 3.15.2 → 3.15.3 | `uv python upgrade 3.15`                          | Only uv's Python folder, no project file       |
+| Python minor release, e.g. 3.15 → 3.16     | `uv python pin 3.16`, then edit `requires-python` | `.python-version`, `pyproject.toml`, `uv.lock` |
+| Packages                                   | `uv sync --upgrade`                               | `uv.lock` and `.venv`, not `pyproject.toml`    |
+| Minimum version of a package               | `uv add NAME` again                               | `pyproject.toml` and `uv.lock`                 |
+
+#### Where versions are recorded
+
+- **Requirements** in `pyproject.toml`: the lowest package versions **bp** needs (`pandas>=3.1.2`) and the Python versions it supports (`requires-python`). They are limits, not the installed versions.
+- **Exact versions** in `uv.lock`: one version of every package, including indirect ones, picked within those limits. `uv sync` installs exactly these.
+- **Python version** in `.python-version`: the interpreter `.venv` is built from. It must satisfy `requires-python`.
+
+#### What a package upgrade changes
+
+`uv sync --upgrade` picks the newest versions the requirements allow and writes them **_only to `uv.lock`_**, then syncs `.venv`. `pyproject.toml` stays as it is:
+
+- **Reviewable**: the `uv.lock` diff shows every version that changed, and committing it gives every machine the same upgrade.
+- **Easy to undo**: `git restore uv.lock && uv sync` brings back the previous versions.
+- **Old minimums stay**: `pyproject.toml` still says `pandas>=3.1.2` after the lock moved to a newer pandas. This is harmless, because the lock decides what is installed. Raise a minimum only when **bp** starts to need a newer feature: `uv add NAME` again writes the locked version as the new minimum.
+- **No upper limits**: the requirements have only lower bounds, so an upgrade can jump to a new major version (e.g. pandas 3 → 4). Preview it with `uv lock --upgrade --dry-run` and read the release notes of major jumps.
+
+#### What a Python upgrade changes
+
+- **Patch release**: `uv python upgrade 3.15` installs the newest 3.15.x in uv's own Python folder. `.venv` links to uv's `cpython-3.15` folder, not to one patch release, so it uses the new patch **_without a rebuild_**.
+- **Minor release**: `uv python pin 3.16` writes `.python-version`, and the next `uv sync` rebuilds `.venv` with the new interpreter. Raise `requires-python` by hand at the same time:
+  - **Ruff** takes its target Python from `requires-python`, so its `UP` rules allow the new syntax only after the raise.
+  - `uv.lock` holds package files for every Python that `requires-python` allows. Raising it drops the files for older versions and shrinks the lock.
+  - Code that uses new syntax can't be installed on an older Python by mistake.
+
+> [!warning]
+> A new Python minor release works only once every package offers a **wheel** (prebuilt package) for it. Without one, uv builds the package from source, which is slow and often fails. Check before pinning; the command prints an error if a wheel is missing:
+>
+> ```bash
+> uv pip compile pyproject.toml --group dev --python-version 3.16 --only-binary :all: > /dev/null
+> ```
+
+#### Upgrade steps
+
+```bash
+# 1. Preview the package upgrades without changing anything
+uv lock --upgrade --dry-run
+
+# 2. New Python minor release only: check that every package has a wheel for it
+uv pip compile pyproject.toml --group dev --python-version 3.16 --only-binary :all: > /dev/null
+
+# 3. New Python minor release only: pin it, then raise requires-python in pyproject.toml
+uv python pin 3.16
+
+# 4. Upgrade the packages in uv.lock and rebuild .venv
+uv sync --upgrade
+
+# 5. Check the code and run bp
+uv run ruff check src && uv run pyright && uv run bp --help
+```
+
+A global **bp** tool needs a reinstall after an upgrade (see "Installing bp as a global tool").
+
 ### uv command reference
 
 #### Project and environment
 
-| Command                   | Purpose                                        |
-| :------------------------ | :--------------------------------------------- |
-| `uv init --package NAME`  | Create a new project with the src layout       |
-| `uv sync`                 | Create or update `.venv` to match `uv.lock`    |
-| `uv sync --no-dev`        | The same, without the development tools        |
-| `uv run bp ...`           | Run **bp** in the project environment          |
-| `uv run python`           | Open a Python shell in the project environment |
-| `uv python list`          | Show installed and available Python versions   |
-| `uv python install 3.14`  | Install another Python version                 |
-| `uv tool list`            | Show globally installed tools                  |
-| `uv version [--short]`    | Show the project version                       |
-| `uv version --bump patch` | Bump the version (`major`, `minor`, `patch`)   |
+| Command                   | Purpose                                                                              |
+| :------------------------ | :----------------------------------------------------------------------------------- |
+| `uv init --package NAME`  | Create a new project with the src layout                                             |
+| `uv sync [--no-dev]`      | Create or update `.venv` to match `uv.lock`, excl. development tools with `--no-dev` |
+| `uv run <CMD>`            | Run command in the project environment                                               |
+| `uv run python`           | Open a Python shell in the project environment                                       |
+| `uv python list`          | Show installed and available Python versions                                         |
+| `uv python install 3.15`  | Install another Python version                                                       |
+| `uv python upgrade 3.15`  | Install the newest patch release of a Python version                                 |
+| `uv python pin 3.15`      | Set the project's Python version in `.python-version`                                |
+| `uv tool list`            | Show globally installed tools                                                        |
+| `uv version [--short]`    | Show the project version                                                             |
+| `uv version --bump patch` | Bump the version (`major`, `minor`, `patch`)                                         |
 
 #### Packages
 
-| Command                          | Purpose                                                     |
-| :------------------------------- | :---------------------------------------------------------- |
-| `uv add NAME`                    | Add a dependency to `pyproject.toml`, lock and install it   |
-| `uv add --dev NAME`              | Add a development-only dependency                           |
-| `uv remove NAME`                 | Remove a dependency                                         |
-| `uv lock --upgrade`              | Upgrade all dependencies to the newest allowed versions     |
-| `uv lock --upgrade-package NAME` | Upgrade one dependency                                      |
-| `uv tree`                        | Show the dependency tree                                    |
-| `uv tree --outdated --depth 1`   | Show which direct dependencies have newer versions          |
-| `uv pip list`                    | List the packages installed in `.venv` with their versions  |
-| `uv pip show NAME`               | Show one installed package: version, location, requirements |
-| `uv pip check`                   | Check that the installed packages are compatible            |
+| Command                          | Purpose                                                                                  |
+| :------------------------------- | :--------------------------------------------------------------------------------------- |
+| `uv add NAME`                    | Add a dependency to `pyproject.toml`, lock and install it                                |
+| `uv add --dev NAME`              | Add a development-only dependency                                                        |
+| `uv remove NAME`                 | Remove a dependency                                                                      |
+| `uv lock --upgrade --dry-run`    | Show which dependencies an upgrade would change                                          |
+| `uv lock --upgrade`              | Upgrade all dependencies to the newest allowed versions                                  |
+| `uv lock --upgrade-package NAME` | Upgrade one dependency                                                                   |
+| `uv sync --upgrade`              | Upgrade all dependencies and sync `.venv` in one step                                    |
+| `uv tree`                        | Show the dependency tree                                                                 |
+| `uv tree --outdated --depth 1`   | Show which direct dependencies have newer versions e.g. `pandas v3.1.2 (latest: v3.2.0)` |
+| `uv pip list`                    | List the packages installed in `.venv` with their versions                               |
+| `uv pip show NAME`               | Show one installed package: version, location, requirements                              |
+| `uv pip check`                   | Check that the installed packages are compatible                                         |
 
 The commands work on two different things:
 
@@ -355,5 +421,5 @@ bp = "bp_report.cli:main"
 
 1. `uv sync` installs the project and generates a small launcher, `.venv/bin/bp`.
 2. The launcher runs `from bp_report.cli import main` and calls `main()`.
-3. `main()` parses the arguments with **argparse** and calls the matching `cmd_*` function.
+3. `main()` parses the arguments with the **argparse** parser from `cli_args.py` and calls the matching `cmd_*` function.
 4. Each `cmd_*` function calls the modules that do the work.

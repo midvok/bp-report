@@ -1,12 +1,12 @@
 [project]
 name = "bp-report"
-version = "0.0.2"
-description = "Import Omron blood pressure exports and generate PDF reports"
+version = "0.0.3"
+description = "Blood pressure report generator"
 readme = "README.md"
 authors = [
     { name = "midvok", email = "69433093+midvok@users.noreply.github.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.15"
 dependencies = [
     "matplotlib>=3.11.2",
     "openpyxl>=3.1.5",
@@ -52,7 +52,7 @@ select = [
     "E4", "E7", "E9", "F",  # Ruff defaults: syntax errors, unused or undefined names
     "B",                    # Bugbear: likely bugs, e.g. mutable default arguments
     "I",                    # Import sorting
-    "UP",                   # Upgrade to modern syntax for Python 3.13
+    "UP",                   # Upgrade to modern syntax
 ]
 
 [tool.pyright]

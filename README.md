@@ -21,6 +21,7 @@ The code and the health data live in **_separate folders_**:
 bp-report/
 ├── src/bp_report/
 │   ├── cli.py        # Command-line entry point (`bp`)
+│   ├── cli_args.py   # Command-line options and help texts
 │   ├── data.py       # Load, normalize and merge exports into bp.csv
 │   ├── stats.py      # Daily, monthly and yearly averages
 │   ├── report.py     # PDF report for a date range
@@ -127,7 +128,7 @@ Merges Omron exports and other import files into `bp.csv` (see [Importing Omron 
 
 - **Without `FILE`**: imports every `.csv` and `.xlsx` file in `data/inbox/` and moves them to `data/imported/`.
 - **With `FILE`**: imports the given files but **_leaves them in place_**.
-- `--source NAME`: source label for readings without their own `source` column; default: `omron`.
+- `--source NAME`: set the source of the readings; a `source` column in the file still wins. Default: `omron` for OMRON devices, else `legacy`.
 
 Prints the number of readings and new readings per file, the implausible readings it skipped, and the new total in `bp.csv`.
 

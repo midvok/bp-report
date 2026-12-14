@@ -93,7 +93,7 @@ The other columns of Omron exports (`Symptoms`, `Consumed`, `TruRead`, `Position
 | `sys`        | Integer | Systolic pressure (mmHg).                                                                                                             |
 | `dia`        | Integer | Diastolic pressure (mmHg).                                                                                                            |
 | `pulse`      | Integer | Pulse (bpm, may be empty).                                                                                                            |
-| `source`     | Text    | How the reading got in: the import's `source` column, the `--source` name, or `omron` by default. Old workbook readings are `legacy`. |
+| `source`     | Text    | How the reading got in: the import's `source` column, the `--source` name, or `omron` for OMRON devices, else `legacy`.               |
 | `device`     | Text    | Device name (empty if unknown).                                                                                                       |
 | `ihb`        | Flag    | Irregular heartbeat detected.                                                                                                         |
 | `movement`   | Flag    | Body movement during the measurement.                                                                                                 |
