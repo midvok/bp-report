@@ -180,3 +180,29 @@ def test_summarize_keeps_empty_periods() -> None:
 
     assert [p.year for p in years.index] == [2024, 2025, 2026]
     assert years["days"].isna().tolist() == [False, True, False]
+
+
+#------------------------------------------------------------------------------
+# Full year
+# - 2024 has 366 days: alternating days at 130 / 80 and 140 / 90, each the
+#   average of two readings 10 apart. Every expected value follows from that.
+#------------------------------------------------------------------------------
+def test_full_year_known_by_design() -> None:
+    rows = []
+    for i, day in enumerate(pd.date_range("2024-01-01", "2024-12-31")):
+        systolic, diastolic = (130, 80) if i % 2 == 0 else (140, 90)
+        rows += [
+            (f"{day:%Y-%m-%d}", systolic - 5, diastolic - 5),
+            (f"{day:%Y-%m-%d}", systolic + 5, diastolic + 5),
+        ]
+
+    daily = stats.daily_means(master_table(rows))
+    year = stats.summarize(daily, "Y").iloc[0]
+    quarters = stats.summarize(daily, "Q")
+
+    assert year["days"] == 366
+    assert year[["sys", "dia"]].tolist() == pytest.approx([135, 85])
+    assert year[["sys_q1", "sys_q3", "dia_q1", "dia_q3"]].tolist() == [130, 140, 80, 90]
+    assert year["sys_high"] == 0.5
+    assert year["dia_high"] == 0.5  # The 85 average itself is never a single day
+    assert quarters["days"].tolist() == [91, 91, 92, 92]

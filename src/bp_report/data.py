@@ -282,7 +282,7 @@ def load_export(path: Path, source: str | None) -> tuple[pd.DataFrame, pd.DataFr
         # Omron exports keep readings in "BP Readings"; others use sheet one
         with pd.ExcelFile(path) as book:
             sheet = "BP Readings" if "BP Readings" in book.sheet_names else 0
-            raw = book.parse(sheet)
+            raw = pd.read_excel(book, sheet_name=sheet)
 
     return normalize(raw, source)
 
