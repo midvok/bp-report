@@ -27,6 +27,7 @@ dev = [
     "jupyterlab>=4.6.7",
     "pandas-stubs>=3.1.2.261202",
     "pyright>=1.1.414",
+    "pytest>=9.2.0",
     "ruff>=0.17.7",
     "spyder-kernels>=3.1.7",
     "yapf>=0.43.0",
@@ -59,3 +60,7 @@ select = [
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "basic"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra"]
