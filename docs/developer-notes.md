@@ -390,6 +390,42 @@ More **Ruff** commands:
 > [!note]
 > By default, Pylance checks **_only the files open in the editor_**. Run `uv run pyright src/` to see the problems in all modules.
 
+## Testing
+
+The tests use **pytest** and live in `tests/`. They check results, not looks: averages, parsing and merging are compared with expected values, while the PDF layout is checked by eye.
+
+```bash
+# Run all tests; -v lists every test, -x stops at the first failure
+uv run pytest
+uv run pytest -v
+uv run pytest -x
+
+# Run one file, or only the tests whose names contain a word
+uv run pytest tests/test_data.py
+uv run pytest -k merge
+```
+
+### Test files
+
+| File            | Kind        | What it checks                                                          |
+| :-------------- | :---------- | :---------------------------------------------------------------------- |
+| `conftest.py`   | Setup       | Points `BP_HOME` at a temporary folder for the whole run                |
+| `test_stats.py` | Unit tests  | Daily and period averages, percentiles, days over the limit             |
+| `test_data.py`  | Unit tests  | Header, date, time and flag parsing, plausibility, merging, master file |
+| `test_cli.py`   | Smoke tests | Every `bp` command on the demo data folder: exit codes and files        |
+
+- **Unit tests** call one function with a few hand-made rows, so every expected value can be checked on paper. They run in under a second.
+- **Smoke tests** run the real `bp` command in its own process on the data from `bp demo`. They take a few seconds, mostly for starting Python and drawing the PDFs.
+
+> [!important]
+> Tests **_never use the real data folder_**: `conftest.py` sets `BP_HOME` before any test imports **bp**, and the smoke tests pass their own temporary folder to every command. The header of each run shows the folder in use.
+
+### Writing tests
+
+- Write expected values in the test as literals worked out by hand, never computed with the code under test.
+- Use `@pytest.mark.parametrize` for the same check on many inputs, and the `tmp_path` fixture for a test that writes files.
+- After an intended change to a formula or rule, update the affected expected values in the same commit.
+
 ## Package layout
 
 ### Why src/bp_report/

@@ -25,9 +25,11 @@ bp-report/
 │   ├── data.py       # Load, normalize and merge exports into bp.csv
 │   ├── stats.py      # Daily, monthly and yearly averages
 │   ├── report.py     # PDF report for a date range
-│   └── trend.py      # One-page long-term trend report
+│   ├── trend.py      # One-page long-term trend report
+│   └── demo.py       # Synthetic demo data folder
 ├── docs/
 │   └── data-format.md # Import, master and events table format
+├── tests/            # pytest unit and smoke tests
 ├── .env.example      # Template for the data folder path
 ├── .env              # Your data folder path (not committed)
 └── pyproject.toml
@@ -107,6 +109,7 @@ bp COMMAND [ARGS] [OPTIONS]
 - [`bp stats`](#bp-stats): Print daily averages and the period average.
 - [`bp report`](#bp-report): Write the PDF report for a date range.
 - [`bp trend`](#bp-trend): Write the one-page long-term trend report.
+- [`bp demo`](#bp-demo): Fill an empty data folder with synthetic demo data.
 
 **Examples**:
 
@@ -171,6 +174,24 @@ Writes a one-page A4 landscape report of the long-term trend to `reports/BP_tren
 - `--to YEAR`: Last year; default: last year with readings.
 
 The page shows quarterly averages with their typical range (25th to 75th percentile), a strip with the number of measured days per quarter, and a table with one row per year. Years with fewer than 30 measured days are greyed out.
+
+---
+
+### `bp demo`
+
+Fills the data folder set by `BP_HOME` with **synthetic** demo data, to try **bp** without real readings or to make screenshots:
+
+- **`data/bp.csv`**: eight years of readings of a made-up patient, first sparse **legacy** rows, then **OMRON** readings with time, pulse and flags.
+- **`data/inbox/`**: the latest months as an OMRON connect-style CSV and XLSX export, overlapping `bp.csv` by one month and with one broken reading for `bp import` to skip.
+- **`profile.toml`**: a demo patient for the report header.
+
+The folder **_must be new or empty_**, so `bp demo` never touches real data. Every run generates the same data.
+
+```bash
+BP_HOME=~/bp-demo bp demo
+BP_HOME=~/bp-demo bp import
+BP_HOME=~/bp-demo bp trend
+```
 
 ## Installation
 

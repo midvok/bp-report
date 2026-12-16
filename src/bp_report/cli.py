@@ -10,6 +10,7 @@ Usage:
     bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
+    bp demo
 
 Options:
     -h, --help     Show help
@@ -20,6 +21,7 @@ Commands:
     stats   Print statistics in the terminal
     report  Generate the PDF report for a period
     trend   Generate the long-term PDF trend report
+    demo    Fill an empty data folder with synthetic demo data
 
 Examples:
     bp import
@@ -38,7 +40,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from bp_report import console, data, report, stats, trend
+from bp_report import console, data, demo, report, stats, trend
 from bp_report.cli_args import build_parser
 
 
@@ -166,6 +168,17 @@ def cmd_trend(first: int | None, last: int | None) -> None:
         sys.exit(str(err))
 
 
+def cmd_demo() -> None:
+    """Write demo data into the data folder and print the next steps."""
+    try:
+        demo.create(data.HOME)
+    except FileExistsError as err:
+        sys.exit(str(err))
+
+    print(f"Demo data written to {data.HOME}")
+    print("Run the next commands with the same BP_HOME, starting with `bp import`.")
+
+
 #------------------------------------------------------------------------------
 # ENTRY POINT
 #------------------------------------------------------------------------------
@@ -182,6 +195,8 @@ def main() -> None:
             cmd_report(args.start, args.end)
         case "trend":
             cmd_trend(args.first, args.last)
+        case "demo":
+            cmd_demo()
 
 
 if __name__ == "__main__":

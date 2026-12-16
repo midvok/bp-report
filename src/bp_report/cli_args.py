@@ -235,4 +235,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Last year (default: last reading)"
     )
 
+    # bp demo
+    commands.add_parser(
+        "demo",
+        help="Fill an empty data folder with synthetic demo data",
+        description=dedent(
+            """\
+            Fill the data folder set by `BP_HOME` with eight years of synthetic
+            readings: older ones in `data/bp.csv`, the latest months as CSV and
+            XLSX exports in `data/inbox/`, and a demo `profile.toml`. The folder
+            must be new or empty, so real data is never touched."""
+        ),
+        epilog=dedent(
+            """\
+            examples:
+              BP_HOME=~/bp-demo bp demo
+              BP_HOME=~/bp-demo bp import
+              BP_HOME=~/bp-demo bp stats"""
+        ),
+    )
+
     return parser
