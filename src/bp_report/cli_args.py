@@ -242,9 +242,10 @@ def build_parser() -> argparse.ArgumentParser:
         description=dedent(
             """\
             Fill the data folder set by `BP_HOME` with eight years of synthetic
-            readings: older ones in `data/bp.csv`, the latest months as CSV and
-            XLSX exports in `data/inbox/`, and a demo `profile.toml`. The folder
-            must be new or empty, so real data is never touched."""
+            readings up to yesterday: older ones in `data/bp.csv`, the latest
+            months as CSV and XLSX exports in `data/inbox/`, and a demo
+            `profile.toml`. The folder must be new or empty, so real data is
+            never touched."""
         ),
         epilog=dedent(
             """\

@@ -182,11 +182,11 @@ The page shows quarterly averages with their typical range (25th to 75th percent
 
 Fills the data folder set by `BP_HOME` with **synthetic** demo data, to try **bp** without real readings or to make screenshots:
 
-- **`data/bp.csv`**: eight years of readings of a made-up patient, first sparse **legacy** rows, then **OMRON** readings with time, pulse and flags.
-- **`data/inbox/`**: the latest months as an OMRON connect-style CSV and XLSX export, overlapping `bp.csv` by one month and with one broken reading for `bp import` to skip.
+- **`data/bp.csv`**: eight years of readings of a made-up patient up to six months ago: first sparse **legacy** rows, then **OMRON** readings with time, pulse and flags.
+- **`data/inbox/`**: the last seven months up to yesterday as an OMRON connect-style CSV and XLSX export, overlapping `bp.csv` by one month and with one broken reading for `bp import` to skip.
 - **`profile.toml`**: a demo patient for the report header.
 
-The folder **_must be new or empty_**, so `bp demo` never touches real data. Every run generates the same data.
+The folder **_must be new or empty_**, so `bp demo` never touches real data. Runs on the same day generate the same data.
 
 ```bash
 BP_HOME=~/bp-demo bp demo

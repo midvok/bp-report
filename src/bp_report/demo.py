@@ -1,32 +1,37 @@
 """
 Create a demo data folder with eight years of synthetic readings.
 
-Course of a made-up patient (quarterly averages; home limit 135 / 85):
+The readings end yesterday, so the dashboard always looks current. Course of
+a made-up patient (quarterly averages; home limit 135 / 85):
 
-    Period              SYS / DIA          Phase
-    ------------------  -----------------  ------------------------------
-    2019 - 2021-Q3      130/82 -> 152/98   Slowly rising
-    2021-Q4 - 2022-Q1   about 160 / 105    Severe hypertension (1st peak)
-    2022-Q2 - 2023-Q2   130-138 / 84-89    First medication
-    2023-Q3 - 2024-Q1   142/91 -> 150/97   Second, lower peak
-    2024-Q2 - 2026-Q3   125-137 / 80-87    Second medication
-    2026-Q4             about 130 / 83     End: below the home limit
+    Months ago   SYS / DIA          Phase
+    -----------  -----------------  ------------------------------
+    96 - 63      130/82 -> 152/98   Slowly rising
+    62 - 57      about 160 / 105    Severe hypertension (1st peak)
+    56 - 42      130-138 / 84-89    First medication
+    41 - 33      142/91 -> 150/97   Second, lower peak
+    32 - 3       125-137 / 80-87    Second medication
+    Last 3       about 128 / 81     End: below the home limit
 
 Realism:
 - Readings scatter about twice as much at the peaks (wider 25-75 % band).
-- Winter and morning values run higher; holidays leave gaps of 1-3 weeks.
-- Early years are sparse, like paper notes.
+- Winter and morning values run higher (+/- 4 / 2.5 mmHg by calendar
+  season, so the values shift a little with the day the demo is made).
+- Holidays leave gaps of 1-3 weeks; early years are sparse, like paper notes.
 
 Files written:
-- data/bp.csv:  Legacy rows (date and values only) until 2022, then OMRON
-                readings with time, pulse and flags until mid-2026.
-- data/inbox/:  OMRON connect-style CSV and XLSX exports up to END; they
-                overlap bp.csv by one month and hold one broken reading.
+- data/bp.csv:  Legacy rows (date and values only) for the first four years,
+                then OMRON readings with time, pulse and flags, up to six
+                months ago.
+- data/inbox/:  OMRON connect-style CSV and XLSX exports of the last seven
+                months; they overlap bp.csv by one month and hold one broken
+                reading.
 - profile.toml: Demo patient for the report header.
 
-The same seed always gives the same files, so screenshots and tests repeat.
+The same seed and end date always give the same files, so tests repeat.
 """
 
+from datetime import date, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -36,41 +41,34 @@ import pandas as pd
 from bp_report import data
 
 SEED = 42
-START = "2019-01-01"
-END = "2026-12-31"
-OMRON_START = "2023-01-01"  # Older readings are legacy rows: date and values only
-MASTER_END = "2026-06-30"  # Later readings are only in the inbox exports
+YEARS = 8  # Length of the demo range, ending yesterday
+OMRON_MONTHS = 48  # Older readings are legacy rows: date and values only
+MASTER_MONTHS = 6  # The latest months are only in the inbox exports
 
-# Inbox exports as (first day, last day, file type); the CSV overlaps bp.csv
-EXPORTS = [("2026-06-01", "2026-09-30", ".csv"), ("2026-10-01", END, ".xlsx")]
+# Inbox exports as (months ago from, months ago to, file type); the CSV
+# starts one month before MASTER_MONTHS, so it overlaps bp.csv
+EXPORTS = [(7, 3, ".csv"), (3, 0, ".xlsx")]
 
-# Share of days measured per year; early years are sparse, like paper notes
-COVERAGE = {
-    2019: 0.06,
-    2020: 0.2,
-    2021: 0.5,
-    2022: 0.6,
-    2023: 0.7,
-    2024: 0.8,
-    2025: 0.8,
-    2026: 0.85,
-}
-# Made-up course as (date, SYS, DIA), straight lines in between: two peaks of
-# hypertension, each followed by a treatment step
+# Share of days measured per year back, latest year first; early years are
+# sparse, like paper notes
+COVERAGE = [0.85, 0.8, 0.8, 0.7, 0.6, 0.5, 0.2, 0.06]
+
+# Made-up course as (months ago, SYS, DIA), straight lines in between: two
+# peaks of hypertension, each followed by a treatment step
 COURSE = [
-    ("2019-01-01", 127, 81),
-    ("2020-06-01", 134, 86),
-    ("2021-06-01", 146, 95),
-    ("2021-10-15", 158, 105),  # Severe until early February
-    ("2022-02-01", 158, 105),
-    ("2022-04-01", 141, 91),  # First medication
-    ("2022-10-01", 133, 85),
-    ("2023-05-01", 137, 88),  # Effect wears off
-    ("2023-10-15", 148, 96),  # Second peak until February
-    ("2024-02-01", 148, 96),
-    ("2024-04-15", 137, 87),  # Second medication
-    ("2025-03-01", 132, 84),
-    ("2026-12-31", 126, 80),  # Winter brings it up to about 130 / 83
+    (96, 127, 81),
+    (79, 134, 86),
+    (67, 146, 95),
+    (62, 158, 105),  # Severe for three months
+    (59, 158, 105),
+    (57, 141, 91),  # First medication
+    (51, 133, 85),
+    (44, 137, 88),  # Effect wears off
+    (38, 148, 96),  # Second peak for three months
+    (35, 148, 96),
+    (32, 137, 87),  # Second medication
+    (22, 132, 84),
+    (0, 128, 81),  # Season adds or takes up to 4 / 2.5 mmHg
 ]
 SPREAD_FROM = 135  # SYS above which the readings scatter more
 HOLIDAYS = 16  # Gaps of one to three weeks without readings
@@ -99,6 +97,11 @@ device = "OMRON Complete"
 """
 
 
+def months_ago(end: pd.Timestamp, months: int) -> pd.Timestamp:
+    """Return the day the given number of months before end."""
+    return end - pd.DateOffset(months=months)
+
+
 #------------------------------------------------------------------------------
 # - SYS and DIA follow COURSE; winter adds up to 4 / 2.5 mmHg and summer takes
 #   it off, and smoothed noise makes some weeks run higher than others.
@@ -116,7 +119,8 @@ def daily_levels(rng: np.random.Generator, days: pd.DatetimeIndex) -> pd.DataFra
         A table indexed by day with the columns sys and dia (unrounded) and
         spread, the factor for the day-to-day variation.
     """
-    anchors = (pd.to_datetime([day for day, *_ in COURSE]) - days[0]).days
+    end = days[-1]
+    anchors = [(months_ago(end, months) - days[0]).days for months, *_ in COURSE]
     elapsed = (days - days[0]).days
     systolic = np.interp(elapsed, anchors, [sys for _, sys, _ in COURSE])
     diastolic = np.interp(elapsed, anchors, [dia for *_, dia in COURSE])
@@ -138,10 +142,12 @@ def daily_levels(rng: np.random.Generator, days: pd.DatetimeIndex) -> pd.DataFra
 
 def measured(rng: np.random.Generator, days: pd.DatetimeIndex) -> np.ndarray:
     """Return a mask of the days with readings, by COVERAGE and with holidays."""
-    mask = rng.random(len(days)) < days.year.map(COVERAGE).to_numpy()
+    years_ago = ((days[-1] - days).days // 365.25).astype(int)
+    coverage = np.array(COVERAGE)[np.minimum(years_ago, len(COVERAGE) - 1)]
+    mask = rng.random(len(days)) < coverage
 
     # Keep the last month free of holidays and measure the last day, so recent
-    # reports look complete and the demo always ends on END
+    # reports look complete and the demo always ends on its last day
     for start in rng.integers(0, len(days) - 30, HOLIDAYS):
         mask[start:start + rng.integers(7, 22)] = False
 
@@ -201,12 +207,14 @@ def sample(
 # - OMRON days have a morning reading (90 %) and an evening one (60 %), at
 #   least one of them; mornings run 3 mmHg higher than the day.
 #------------------------------------------------------------------------------
-def readings(rng: np.random.Generator, levels: pd.DataFrame) -> pd.DataFrame:
+def readings(
+    rng: np.random.Generator, levels: pd.DataFrame, omron_start: pd.Timestamp
+) -> pd.DataFrame:
     """Return all readings of the measured days as a sorted master table."""
     variation = rng.normal(0, [6, 4], (len(levels), 2)) * levels[["spread"]].to_numpy()
     days = levels[["sys", "dia"]] + variation
-    legacy = days[days.index < OMRON_START]
-    omron = days[days.index >= OMRON_START]
+    legacy = days[days.index < omron_start]
+    omron = days[days.index >= omron_start]
 
     morning = rng.random(len(omron)) < 0.9
     evening = ~morning | (rng.random(len(omron)) < 0.6)
@@ -238,32 +246,39 @@ def omron_export(rows: pd.DataFrame) -> pd.DataFrame:
 #   with a warning.
 # - The XLSX export stores dates as Excel date cells, not as text.
 #------------------------------------------------------------------------------
-def create(home: Path, seed: int = SEED) -> None:
+def create(home: Path, seed: int = SEED, end: date | None = None) -> None:
     """
     Write demo readings, inbox exports and a profile into a data folder.
 
     Args:
         home: Data folder; created if missing.
-        seed: Random seed; the same seed gives the same files.
+        seed: Random seed; the same seed and end give the same files.
+        end:  Last day of the readings; None means yesterday.
     Raises:
         FileExistsError: If the folder already holds files.
     """
     if home.exists() and any(home.iterdir()):
         raise FileExistsError(f"Demo data needs a new or empty folder: {home}")
 
-    # 1. Generate all readings
+    # 1. Generate all readings up to the end day
+    last_day = pd.Timestamp(end or date.today() - timedelta(days=1))
+    days = pd.date_range(months_ago(last_day, 12 * YEARS), last_day)
+    omron_start = months_ago(last_day, OMRON_MONTHS)
+
     rng = np.random.default_rng(seed)
-    days = pd.date_range(START, END)
     levels = daily_levels(rng, days)
-    rows = readings(rng, levels[measured(rng, days)])
+    rows = readings(rng, levels[measured(rng, days)], omron_start)
 
     # 2. Write the master table with the older readings
     inbox = home / "data" / "inbox"
     inbox.mkdir(parents=True)
-    rows[rows["date"] <= MASTER_END].to_csv(home / "data" / "bp.csv", index=False)
+    master_end = f"{months_ago(last_day, MASTER_MONTHS):%Y-%m-%d}"
+    rows[rows["date"] <= master_end].to_csv(home / "data" / "bp.csv", index=False)
 
     # 3. Write the newer readings as inbox exports
-    for first, last, suffix in EXPORTS:
+    for months_from, months_to, suffix in EXPORTS:
+        first = f"{months_ago(last_day, months_from) + timedelta(days=1):%Y-%m-%d}"
+        last = f"{months_ago(last_day, months_to):%Y-%m-%d}"
         export = omron_export(rows[rows["date"].between(first, last)])
         path = inbox / f"Your Requested OMRON Report from {first} to {last}{suffix}"
 

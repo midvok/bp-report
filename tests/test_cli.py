@@ -10,6 +10,7 @@ process with BP_HOME set to a temporary folder, just as from the shell.
 import os
 import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -56,8 +57,9 @@ def test_demo_refuses_folder_with_files(tmp_path: Path) -> None:
 
 
 def test_demo_is_repeatable(tmp_path: Path) -> None:
-    demo.create(tmp_path / "a")
-    demo.create(tmp_path / "b")
+    # A fixed end, so a run across midnight can't change the dates
+    demo.create(tmp_path / "a", end=date(2026, 12, 15))
+    demo.create(tmp_path / "b", end=date(2026, 12, 15))
 
     # XLSX files hold their creation time, so compare the text files only
     for path in sorted((tmp_path / "a").rglob("*.*")):
@@ -79,7 +81,7 @@ def test_import_builds_clean_master(home: Path) -> None:
 
     assert not master.duplicated(data.KEY).any()  # The overlap is counted once
     assert not data.implausible(master).any()  # The broken reading is skipped
-    assert master["date"].max() == demo.END
+    assert master["date"].max() == str(date.today() - timedelta(days=1))
     assert set(master["source"]) == {"legacy", "omron"}
 
 
