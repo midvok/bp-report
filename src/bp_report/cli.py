@@ -37,20 +37,35 @@ The file formats are specified in `docs/data-format.md`.
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from typing import NoReturn
 
 import pandas as pd
+from rich.console import Console
 
 from bp_report import console, data, demo, report, stats, trend
 from bp_report.cli_args import build_parser
+from bp_report.datadir import DataDir, DataDirError
+
+# Errors go to stderr in the theme's red, and without color when redirected
+ERR = Console(
+    stderr=True,
+    color_system="standard" if sys.stderr.isatty() else None,
+    highlight=False,
+)
 
 
-def require_home() -> None:
-    """Exit with a hint if the data folder from BP_HOME doesn't exist."""
-    if not data.HOME.is_dir():
-        sys.exit(
-            f"Data folder not found: {data.HOME}\n"
-            f"Create it, or check BP_HOME in {data.ENV_FILE}"
-        )
+def fail(message: str) -> NoReturn:
+    """Print an error in red on stderr and exit with status 1."""
+    ERR.print(f"ERROR: {message}", style="bold red", markup=False, soft_wrap=True)
+    sys.exit(1)
+
+
+def open_data_dir(must_exist: bool = True) -> DataDir:
+    """Return the data folder from BP_HOME, or exit with an error."""
+    try:
+        return DataDir.from_env(must_exist)
+    except DataDirError as err:
+        fail(str(err))
 
 
 #------------------------------------------------------------------------------
@@ -60,23 +75,21 @@ def require_home() -> None:
 #   stay in the inbox.
 # - Implausible readings are listed on stderr; the rest of the file is merged.
 #------------------------------------------------------------------------------
-def cmd_import(files: list[Path], source: str | None) -> None:
+def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
     """Merge the given import files (or the inbox) into bp.csv."""
-    require_home()
-
     from_inbox = not files
     if from_inbox:
-        data.INBOX.mkdir(parents=True, exist_ok=True)
+        folder.inbox.mkdir(parents=True, exist_ok=True)
         files = sorted(
-            p for p in data.INBOX.iterdir() if p.suffix.lower() in {".csv", ".xlsx"}
+            p for p in folder.inbox.iterdir() if p.suffix.lower() in {".csv", ".xlsx"}
         )
 
         if not files:
-            print(f"Nothing to import in {data.INBOX}")
+            print(f"Nothing to import in {folder.inbox}")
             return
 
     # 1. Load and merge every file in memory
-    master = data.read_master()
+    master = data.read_master(folder.master)
     loaded = []
     for path in files:
         try:
@@ -95,21 +108,20 @@ def cmd_import(files: list[Path], source: str | None) -> None:
             print(rejected[cols].to_string(index=False), file=sys.stderr)
 
     # 2. Save, then archive the inbox files
-    data.write_master(master)
+    data.write_master(master, folder.master)
     print(f"bp.csv: {len(master)} readings")
 
     if from_inbox:
         for path, readings in loaded:
-            print(f"  -> {data.archive(path, readings).relative_to(data.HOME)}")
+            target = data.archive(path, readings, folder.imported)
+            print(f"  -> {target.relative_to(folder.root)}")
 
 
-def load_readings() -> pd.DataFrame:
+def load_readings(folder: DataDir) -> pd.DataFrame:
     """Read bp.csv, or exit with a hint if there is nothing to summarize."""
-    require_home()
-
-    master = data.read_master()
+    master = data.read_master(folder.master)
     if master.empty:
-        sys.exit(f"No readings in {data.MASTER}; run `bp import` first.")
+        sys.exit(f"No readings in {folder.master}; run `bp import` first.")
 
     return master
 
@@ -126,12 +138,16 @@ def last_start(end: str, freq: str, count: int) -> str:
 #   partial.
 #------------------------------------------------------------------------------
 def cmd_stats(
-    start: str | None, end: str | None, freq: str | None, last_n: int | None
+    folder: DataDir,
+    start: str | None,
+    end: str | None,
+    freq: str | None,
+    last_n: int | None,
 ) -> None:
     """Print the dashboard, or the averages of a period per day, month etc."""
-    master = load_readings()
+    master = load_readings(folder)
     if not (start or end or freq or last_n):
-        console.OUT.print(console.dashboard(master))
+        console.OUT.print(console.dashboard(master, folder.master))
         return
 
     if last_n:
@@ -148,55 +164,64 @@ def cmd_stats(
         console.OUT.print(console.daily_view(daily))
 
 
-def cmd_report(start: str | None, end: str | None) -> None:
+def cmd_report(folder: DataDir, start: str | None, end: str | None) -> None:
     """Write the PDF report and print its path."""
-    master = load_readings()
+    master = load_readings(folder)
     end = end or str(master["date"].max())
     start = start or (date.fromisoformat(end) - timedelta(days=90)).isoformat()
 
     try:
-        print(report.build(master, start, end))
+        print(report.build(master, start, end, folder))
     except ValueError as err:
         sys.exit(str(err))
 
 
-def cmd_trend(first: int | None, last: int | None) -> None:
+def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
     """Write the long-term trend report and print its path."""
     try:
-        print(trend.build(load_readings(), first, last))
+        print(trend.build(load_readings(folder), first, last, folder))
     except ValueError as err:
         sys.exit(str(err))
 
 
-def cmd_demo() -> None:
+def cmd_demo(folder: DataDir) -> None:
     """Write demo data into the data folder and print the next steps."""
     try:
-        demo.create(data.HOME)
+        demo.create(folder.root)
     except FileExistsError as err:
-        sys.exit(str(err))
+        fail(str(err))
 
-    print(f"Demo data written to {data.HOME}")
+    print(f"Demo data written to {folder.root}")
     print("Run the next commands with the same BP_HOME, starting with `bp import`.")
 
 
 #------------------------------------------------------------------------------
 # ENTRY POINT
 #------------------------------------------------------------------------------
+# - Help, version and argument errors exit inside parse_args(), before the
+#   data folder is looked up, so they work without BP_HOME.
+# - The data folder is found once here and handed to the command, so no
+#   module keeps it as global state.
+#------------------------------------------------------------------------------
 def main() -> None:
     """Parse the command line and run the chosen command."""
     args = build_parser().parse_args()
 
+    # The demo creates its folder, every other command needs an existing one
+    if args.command == "demo":
+        cmd_demo(open_data_dir(must_exist=False))
+        return
+
+    folder = open_data_dir()
     match args.command:
         case "import":
-            cmd_import(args.files, args.source)
+            cmd_import(folder, args.files, args.source)
         case "stats":
-            cmd_stats(args.start, args.end, args.freq, args.last_n)
+            cmd_stats(folder, args.start, args.end, args.freq, args.last_n)
         case "report":
-            cmd_report(args.start, args.end)
+            cmd_report(folder, args.start, args.end)
         case "trend":
-            cmd_trend(args.first, args.last)
-        case "demo":
-            cmd_demo()
+            cmd_trend(folder, args.first, args.last)
 
 
 if __name__ == "__main__":

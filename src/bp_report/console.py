@@ -8,6 +8,7 @@ set labels, headers and less important text apart.
 
 import sys
 from datetime import date, timedelta
+from pathlib import Path
 from typing import cast
 
 import pandas as pd
@@ -17,7 +18,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from bp_report import data, stats
+from bp_report import stats
 from bp_report.stats import HOME_LIMIT, round_half_up
 
 # Only the 16 theme colors, and none when piped; numbers aren't auto-highlighted
@@ -150,7 +151,7 @@ def add_summary_row(
     table.add_row(*cells, style=STYLES["meta"] if sparse else None)
 
 
-def overview(master: pd.DataFrame, daily: pd.DataFrame) -> Table:
+def overview(master: pd.DataFrame, daily: pd.DataFrame, file: Path) -> Table:
     """Return the overview of the whole master table: range, counts, flags."""
     first, last = to_date(daily.index[0]), to_date(daily.index[-1])
     span = (last - first).days + 1
@@ -163,8 +164,8 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame) -> Table:
     grid.add_column(style=STYLES["key"])
     grid.add_column()
 
-    path = Text(str(data.MASTER), style=STYLES["link"])
-    path.stylize(Style(link=data.MASTER.resolve().as_uri()))
+    path = Text(str(file), style=STYLES["link"])
+    path.stylize(Style(link=file.resolve().as_uri()))
     grid.add_row(" File", path)
 
     grid.add_row(
@@ -264,11 +265,11 @@ def period_table(daily: pd.DataFrame) -> Table:
     return table
 
 
-def dashboard(master: pd.DataFrame) -> Group:
-    """Return the overview, period and recent tables, oldest to newest."""
+def dashboard(master: pd.DataFrame, file: Path) -> Group:
+    """Return the overview, period and recent tables for the master table file."""
     daily = stats.daily_means(master)
     return Group(
-        overview(master, daily), "", period_table(daily), "", recent_table(daily)
+        overview(master, daily, file), "", period_table(daily), "", recent_table(daily)
     )
 
 

@@ -18,7 +18,8 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.transforms import Bbox
 
-from bp_report import data, stats
+from bp_report import stats
+from bp_report.datadir import DataDir
 from bp_report.report import (
     DIA_STYLE,
     FONT_SIZE,
@@ -214,7 +215,9 @@ FOOTNOTE = (
 # - Page layout uses figure fractions: [left, bottom, width, height].
 # - The coverage strip shares the x axis with the chart, so quarters line up.
 #------------------------------------------------------------------------------
-def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
+def build(
+    master: pd.DataFrame, first: int | None, last: int | None, folder: DataDir
+) -> Path:
     """
     Write the long-term trend report for a range of years.
 
@@ -222,6 +225,7 @@ def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
         master: Master table.
         first:  First year, inclusive; None means the first year with data.
         last:   Last year, inclusive; None means the last year with data.
+        folder: Data folder with the profile and the reports folder.
     Returns:
         Path of the written PDF.
     Raises:
@@ -239,7 +243,7 @@ def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
 
     # 2. Lay out the page: header, chart with coverage strip, table, footnote
     fig = Figure(figsize=A4_LANDSCAPE)
-    draw_header(fig, load_profile(), daily.index[0], daily.index[-1])
+    draw_header(fig, load_profile(folder.profile), daily.index[0], daily.index[-1])
 
     chart = fig.add_axes((0.06, 0.47, 0.9, 0.39))
     strip = fig.add_axes((0.06, 0.36, 0.9, 0.07), sharex=chart)
@@ -259,8 +263,8 @@ def build(master: pd.DataFrame, first: int | None, last: int | None) -> Path:
     )
 
     # 3. Save the page
-    data.REPORTS.mkdir(parents=True, exist_ok=True)
-    path = data.REPORTS / f"BP_trend_{daily.index[0][:4]}_to_{daily.index[-1][:4]}.pdf"
+    folder.reports.mkdir(parents=True, exist_ok=True)
+    path = folder.reports / f"BP_trend_{daily.index[0][:4]}_to_{daily.index[-1][:4]}.pdf"
     with PdfPages(path, metadata={"Title": "Long-term blood pressure trend"}) as pdf:
         pdf.savefig(fig)
 

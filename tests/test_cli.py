@@ -21,8 +21,8 @@ from bp_report import data, demo
 #------------------------------------------------------------------------------
 # Helpers and fixtures
 #------------------------------------------------------------------------------
-def bp(home: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run bp with the given data folder and return its exit code and output."""
+def bp(home: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run bp with the given data folder ("" for unset) and return its result."""
     return subprocess.run(
         [sys.executable, "-m", "bp_report.cli", *args],
         env=os.environ | {"BP_HOME": str(home)},
@@ -129,3 +129,27 @@ def test_stats_without_readings(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "bp import" in result.stderr
+
+
+# An empty BP_HOME counts as unset and keeps the repo's .env from filling it in
+@pytest.mark.parametrize("option", ["--help", "--version", "demo --help"])
+def test_help_without_data_dir(option: str) -> None:
+    result = bp("", *option.split())
+
+    assert result.returncode == 0
+    assert result.stdout
+
+
+@pytest.mark.parametrize("command", ["import", "stats", "report", "trend", "demo"])
+def test_commands_without_data_dir(command: str) -> None:
+    result = bp("", command)
+
+    assert result.returncode == 1
+    assert result.stderr == "ERROR: BP_HOME not set (see .env.example)\n"
+
+
+def test_missing_data_dir(tmp_path: Path) -> None:
+    result = bp(tmp_path / "missing", "stats")
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("ERROR: Data folder not found")

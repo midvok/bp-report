@@ -1,0 +1,57 @@
+"""
+Unit tests for finding the data folder in datadir.py.
+
+Each test sets BP_HOME with monkeypatch, which restores it afterwards. An
+empty value counts as unset and keeps the repo's .env from filling it in.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from bp_report.datadir import ENV_VAR, DataDir, DataDirError
+
+
+def test_paths_inside_data_dir() -> None:
+    folder = DataDir(Path("bp"))
+
+    assert folder.master == Path("bp/data/bp.csv")
+    assert folder.inbox == Path("bp/data/inbox")
+    assert folder.imported == Path("bp/data/imported")
+    assert folder.reports == Path("bp/reports")
+    assert folder.profile == Path("bp/profile.toml")
+
+
+def test_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, str(tmp_path))
+
+    assert DataDir.from_env() == DataDir(tmp_path)
+
+
+def test_from_env_expands_tilde(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv(ENV_VAR, "~/bp-data")
+
+    assert DataDir.from_env(must_exist=False).root == tmp_path / "bp-data"
+
+
+def test_from_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_VAR, "")
+
+    with pytest.raises(DataDirError, match="BP_HOME not set"):
+        DataDir.from_env()
+
+
+def test_from_env_missing_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "missing"
+    monkeypatch.setenv(ENV_VAR, str(missing))
+
+    with pytest.raises(DataDirError, match="Data folder not found"):
+        DataDir.from_env()
+
+    # The demo creates the folder itself, so it may not exist yet
+    assert DataDir.from_env(must_exist=False).root == missing

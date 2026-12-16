@@ -24,7 +24,8 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
-from bp_report import data, stats
+from bp_report import stats
+from bp_report.datadir import DataDir
 from bp_report.stats import round_half_up
 
 A4 = (8.27, 11.69)  # Inches, portrait
@@ -60,12 +61,12 @@ WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
-def load_profile() -> dict[str, str]:
+def load_profile(path: Path) -> dict[str, str]:
     """Read profile.toml, or return an empty profile if it doesn't exist."""
-    if not data.PROFILE.exists():
+    if not path.exists():
         return {}
 
-    with data.PROFILE.open("rb") as f:
+    with path.open("rb") as f:
         return tomllib.load(f)
 
 
@@ -347,7 +348,7 @@ def footer(fig: Figure, page: int, total: int) -> None:
 # - Page layout uses figure fractions: [left, bottom, width, height].
 # - The daily table runs newest day first, like the Excel report.
 #------------------------------------------------------------------------------
-def build(master: pd.DataFrame, start: str, end: str) -> Path:
+def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
     """
     Write the PDF report for a date range to the reports folder.
 
@@ -355,6 +356,7 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
         master: Master table.
         start:  First date (YYYY-MM-DD), inclusive.
         end:    Last date (YYYY-MM-DD), inclusive.
+        folder: Data folder with the profile and the reports folder.
     Returns:
         Path of the written PDF.
     Raises:
@@ -374,12 +376,12 @@ def build(master: pd.DataFrame, start: str, end: str) -> Path:
     pages = [rest.iloc[i:i + per_page] for i in range(0, len(rest), per_page)]
     total = 1 + len(pages)
 
-    data.REPORTS.mkdir(parents=True, exist_ok=True)
-    path = data.REPORTS / f"BP_report_{daily.index[0]}_to_{daily.index[-1]}.pdf"
+    folder.reports.mkdir(parents=True, exist_ok=True)
+    path = folder.reports / f"BP_report_{daily.index[0]}_to_{daily.index[-1]}.pdf"
     with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
         # 2. First page: header, summary, charts, table start
         fig = Figure(figsize=A4)
-        draw_header(fig, load_profile(), daily.index[0], daily.index[-1])
+        draw_header(fig, load_profile(folder.profile), daily.index[0], daily.index[-1])
         draw_table(fig.add_axes((0.05, 0.03, 0.32, 0.88)), blocks[0], FIRST_PAGE_ROWS)
         draw_summary(fig.add_axes((0.45, 0.875, 0.5, 0.03)), daily, summary)
         draw_daily_chart(fig.add_axes((0.47, 0.5, 0.49, 0.31)), daily)

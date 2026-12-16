@@ -319,25 +319,21 @@ def test_merge_readings_without_time() -> None:
 #------------------------------------------------------------------------------
 # read_master and write_master
 #------------------------------------------------------------------------------
-def test_read_master_without_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(data, "MASTER", tmp_path / "bp.csv")
-
-    master = data.read_master()
+def test_read_master_without_file(tmp_path: Path) -> None:
+    master = data.read_master(tmp_path / "bp.csv")
 
     assert master.empty
     assert master.dtypes.astype(str).to_dict() == data.DTYPES
 
 
-def test_master_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_master_round_trip(tmp_path: Path) -> None:
     # Empty cells must come back as missing, not as 0 or "nan"
-    monkeypatch.setattr(data, "MASTER", tmp_path / "data" / "bp.csv")
+    path = tmp_path / "data" / "bp.csv"
 
     legacy = {"date": "2021-02-28", "sys": 130, "dia": 86, "source": "legacy"}
     omron = A | {"pulse": 80, "source": "omron", "ihb": 0, "cuff_error": 1}
     master = master_rows([legacy, omron])
 
-    data.write_master(master)
+    data.write_master(master, path)
 
-    pd.testing.assert_frame_equal(data.read_master(), master)
+    pd.testing.assert_frame_equal(data.read_master(path), master)

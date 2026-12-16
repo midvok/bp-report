@@ -5,39 +5,11 @@ The master table (bp.csv) has one row per reading. Its columns, the import
 format and the merge rules are specified in docs/data-format.md.
 """
 
-import os
 import re
 import shutil
-import sys
 from pathlib import Path
 
 import pandas as pd
-from dotenv import load_dotenv
-
-# Repo root: src/bp_report/data.py -> parents[2]
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
-
-
-#------------------------------------------------------------------------------
-# - Variables already set in the environment win over .env (dotenv default),
-#   so `BP_HOME=... uv run bp ...` still works for tests.
-# - Exits with a hint instead of a traceback when BP_HOME is missing.
-#------------------------------------------------------------------------------
-def find_home() -> Path:
-    """Return the data folder from BP_HOME, loading it from .env if present."""
-    load_dotenv(ENV_FILE)
-    if home := os.environ.get("BP_HOME"):
-        return Path(home).expanduser()
-
-    sys.exit(f"bp: set BP_HOME in {ENV_FILE} (see .env.example)")
-
-
-HOME = find_home()
-MASTER = HOME / "data" / "bp.csv"
-INBOX = HOME / "data" / "inbox"
-IMPORTED = HOME / "data" / "imported"
-REPORTS = HOME / "reports"
-PROFILE = HOME / "profile.toml"
 
 # Master columns and their dtypes; Int64 allows missing values
 DTYPES = {
@@ -287,24 +259,24 @@ def load_export(path: Path, source: str | None) -> tuple[pd.DataFrame, pd.DataFr
     return normalize(raw, source)
 
 
-def read_master() -> pd.DataFrame:
+def read_master(path: Path) -> pd.DataFrame:
     """Read bp.csv, or return an empty master table if it doesn't exist yet."""
-    if not MASTER.exists():
+    if not path.exists():
         return pd.DataFrame({col: pd.Series(dtype=t) for col, t in DTYPES.items()})
 
     # Add columns that older master tables lack, as unknown
-    df = pd.read_csv(MASTER, dtype=DTYPES)
+    df = pd.read_csv(path, dtype=DTYPES)
     return df.reindex(columns=list(DTYPES)).astype(DTYPES)
 
 
-def write_master(df: pd.DataFrame) -> None:
+def write_master(df: pd.DataFrame, path: Path) -> None:
     """Write bp.csv atomically, so a crash never leaves a half-written file."""
-    MASTER.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     # Write a temp file, then swap it in with one rename
-    tmp = MASTER.with_suffix(".csv.tmp")
+    tmp = path.with_suffix(".csv.tmp")
     df.to_csv(tmp, index=False)
-    tmp.replace(MASTER)
+    tmp.replace(path)
 
 
 #------------------------------------------------------------------------------
@@ -334,9 +306,9 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     return merged, len(merged) - len(master)
 
 
-def archive(path: Path, readings: pd.DataFrame) -> Path:
-    """Move an imported file to imported/, named after its dates and source."""
-    IMPORTED.mkdir(parents=True, exist_ok=True)
+def archive(path: Path, readings: pd.DataFrame, folder: Path) -> Path:
+    """Move an imported file to the archive folder, named by dates and source."""
+    folder.mkdir(parents=True, exist_ok=True)
 
     # Use the source as a file name suffix; "mixed" if the file has several
     sources = readings["source"].dropna().unique()
@@ -344,12 +316,12 @@ def archive(path: Path, readings: pd.DataFrame) -> Path:
     label = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
 
     stem = f"{readings['date'].min()}_to_{readings['date'].max()}_{label}"
-    target = IMPORTED / f"{stem}{path.suffix.lower()}"
+    target = folder / f"{stem}{path.suffix.lower()}"
 
     # Add a counter if this date range was archived before
     n = 2
     while target.exists():
-        target = IMPORTED / f"{stem}_{n}{path.suffix.lower()}"
+        target = folder / f"{stem}_{n}{path.suffix.lower()}"
         n += 1
 
     return Path(shutil.move(path, target))

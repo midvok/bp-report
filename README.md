@@ -22,6 +22,7 @@ bp-report/
 ├── src/bp_report/
 │   ├── cli.py        # Command-line entry point (`bp`)
 │   ├── cli_args.py   # Command-line options and help texts
+│   ├── datadir.py    # Data folder: find it and name its files
 │   ├── data.py       # Load, normalize and merge exports into bp.csv
 │   ├── stats.py      # Daily, monthly and yearly averages
 │   ├── report.py     # PDF report for a date range

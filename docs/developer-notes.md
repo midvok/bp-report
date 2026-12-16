@@ -177,7 +177,7 @@ uv tool uninstall bp-report
 ```
 
 > [!warning]
-> The install **_must be editable_**. `data.py` finds `.env` relative to its own file, two folders up from `src/bp_report/`. A regular install copies the code into the tool environment, where there is no `.env`.
+> The install **_must be editable_**. `datadir.py` finds `.env` relative to its own file, two folders up from `src/bp_report/`. A regular install copies the code into the tool environment, where there is no `.env`.
 
 > [!note]
 > Inside the repo, `uv run bp` needs none of this: it syncs `.venv` with `pyproject.toml` before every run.
@@ -407,18 +407,19 @@ uv run pytest -k merge
 
 ### Test files
 
-| File            | Kind        | What it checks                                                          |
-| :-------------- | :---------- | :---------------------------------------------------------------------- |
-| `conftest.py`   | Setup       | Points `BP_HOME` at a temporary folder for the whole run                |
-| `test_stats.py` | Unit tests  | Daily and period averages, percentiles, days over the limit             |
-| `test_data.py`  | Unit tests  | Header, date, time and flag parsing, plausibility, merging, master file |
-| `test_cli.py`   | Smoke tests | Every `bp` command on the demo data folder: exit codes and files        |
+| File              | Kind        | What it checks                                                          |
+| :---------------- | :---------- | :---------------------------------------------------------------------- |
+| `conftest.py`     | Setup       | Points `BP_HOME` at a temporary folder for the whole run                |
+| `test_stats.py`   | Unit tests  | Daily and period averages, percentiles, days over the limit             |
+| `test_data.py`    | Unit tests  | Header, date, time and flag parsing, plausibility, merging, master file |
+| `test_datadir.py` | Unit tests  | Data folder from `BP_HOME`, missing or unset folder, file paths         |
+| `test_cli.py`     | Smoke tests | Every `bp` command on the demo data folder: exit codes and files        |
 
 - **Unit tests** call one function with a few hand-made rows, so every expected value can be checked on paper. They run in under a second.
 - **Smoke tests** run the real `bp` command in its own process on the data from `bp demo`. They take a few seconds, mostly for starting Python and drawing the PDFs.
 
 > [!important]
-> Tests **_never use the real data folder_**: `conftest.py` sets `BP_HOME` before any test imports **bp**, and the smoke tests pass their own temporary folder to every command. The header of each run shows the folder in use.
+> Tests **_never use the real data folder_**: `conftest.py` points `BP_HOME` at a temporary folder for the whole run, and the smoke tests pass their own temporary folder to every command. The header of each run shows the folder in use.
 
 ### Writing tests
 
