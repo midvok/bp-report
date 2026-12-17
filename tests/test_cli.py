@@ -86,6 +86,19 @@ def test_reimport_adds_nothing(home: Path) -> None:
     assert "0 new" in result.stdout
 
 
+def test_inbox_warning(tmp_path: Path) -> None:
+    demo.create(tmp_path)
+    inbox = (tmp_path / "data" / "inbox").resolve()
+
+    result = bp(tmp_path, "stats")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == (
+        f"WARNING: {len(demo.EXPORTS)} un-imported files in {inbox}\n"
+        "Run `bp import` to merge the inbox.\n"
+    )
+
+
 #------------------------------------------------------------------------------
 # bp demo and bp --demo
 #------------------------------------------------------------------------------
@@ -111,7 +124,7 @@ def test_demo_flag(tmp_path: Path) -> None:
     assert first.returncode == 0, first.stderr
     assert "Demo data written" in first.stderr
     assert again.returncode == 0, again.stderr
-    assert again.stderr == ""  # Built once, so not rebuilt
+    assert "Demo data written" not in again.stderr  # Built once, so not rebuilt
     assert (tmp_path / "bp-report" / "demo" / "data" / "bp.csv").is_file()
 
 
@@ -134,6 +147,7 @@ def test_stats(home: Path, args: list[str]) -> None:
     result = bp(home, "stats", *args)
 
     assert result.returncode == 0, result.stderr
+    assert not result.stderr  # Inbox imported, so no warning
     assert result.stdout.strip()
 
 

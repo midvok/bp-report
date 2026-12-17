@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 from platformdirs import user_cache_path
 
 ENV_VAR = "BP_HOME"
+IMPORT_SUFFIXES = {".csv", ".xlsx"}  # Files in the inbox that `bp import` reads
 
 # Repo root: src/bp_report/datadir.py -> parents[2]
 _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -46,6 +47,15 @@ class DataDir:
     def inbox(self) -> Path:
         """Exports waiting for `bp import`."""
         return self.root / "data" / "inbox"
+
+    def inbox_files(self) -> list[Path]:
+        """Return the import files waiting in the inbox, sorted by name."""
+        if not self.inbox.is_dir():
+            return []
+
+        return sorted(
+            p for p in self.inbox.iterdir() if p.suffix.lower() in IMPORT_SUFFIXES
+        )
 
     @property
     def imported(self) -> Path:

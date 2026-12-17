@@ -73,7 +73,6 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
     shutil.rmtree(folder.root, ignore_errors=True)
     demo.create(folder.root)
     msg.success(f"Demo data written to {folder.root}")
-    print("Run `bp --demo import` to merge its inbox.", file=sys.stderr)
     return folder
 
 
@@ -89,9 +88,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
     from_inbox = not files
     if from_inbox:
         folder.inbox.mkdir(parents=True, exist_ok=True)
-        files = sorted(
-            p for p in folder.inbox.iterdir() if p.suffix.lower() in {".csv", ".xlsx"}
-        )
+        files = folder.inbox_files()
 
         if not files:
             print(f"Nothing to import in {folder.inbox}")
@@ -193,6 +190,17 @@ def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
         msg.die(str(err))
 
 
+def warn_inbox(folder: DataDir, import_cmd: str) -> None:
+    """Warn if import files are still waiting in the inbox."""
+    waiting = folder.inbox_files()
+    if not waiting:
+        return
+
+    noun = "file" if len(waiting) == 1 else "files"
+    msg.warning(f"{len(waiting)} un-imported {noun} in {folder.inbox.resolve()}")
+    msg.hint(f"Run `{import_cmd}` to merge the inbox.")
+
+
 #------------------------------------------------------------------------------
 # ENTRY POINT
 #------------------------------------------------------------------------------
@@ -207,10 +215,15 @@ def main() -> None:
     args = build_parser().parse_args()
 
     # Demo data never needs BP_HOME; `bp demo` rebuilds it at once
-    if args.demo or args.command == "demo":
+    use_demo = args.demo or args.command == "demo"
+    if use_demo:
         folder = open_demo_dir(rebuild=args.command == "demo")
     else:
         folder = open_data_dir()
+
+    # Warn first, so long output can't hide it; import empties the inbox itself
+    if args.command != "import":
+        warn_inbox(folder, "bp --demo import" if use_demo else "bp import")
 
     # No case for demo: open_demo_dir() has already rebuilt the folder
     match args.command:
