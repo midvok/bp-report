@@ -6,6 +6,14 @@
 ehthumbs.db
 Thumbs.db
 
+################
+# Backup Files #
+################
+*~
+*.bak
+*.orig
+*.rej
+
 #####################
 # IDE Project Files #
 #####################
@@ -47,8 +55,14 @@ CLAUDE.local.md
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
 .venv/
+build/
+dist/
+wheels/
 
 ##################
 # Custom Ignores #
