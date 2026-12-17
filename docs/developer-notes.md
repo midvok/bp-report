@@ -38,7 +38,7 @@ bp-report/
 
 - **Requirements and versions**: `pyproject.toml` says what the project needs (e.g. `pandas>=3.1.2`), and `uv.lock` records what was actually installed. Committing the lock file gives **_the same versions on every machine_**.
 - **Disposable venv**: `.venv/` can be deleted at any time; `uv sync` rebuilds it from the lock file.
-- **Dependency groups**: `[dependency-groups] dev` holds tools that are only needed for development (**JupyterLab**, **spyder-kernels**, and the code tools **yapf**, **Ruff** and **Pyright**). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
+- **Dependency groups**: `[dependency-groups] dev` holds tools that are only needed for development (the code tools **yapf**, **Ruff** and **Pyright**, the test runner **pytest**, and **spyder-kernels** for data analysis, see "Data analysis with JupyterLab and Spyder"). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
 
 #### pyproject.toml
 
@@ -67,7 +67,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [                                  # Development tools only
-    "jupyterlab>=4.6.7",
     "pandas-stubs>=3.1.2.261202",
     "pyright>=1.1.414",
     "ruff>=0.17.7",
@@ -133,9 +132,8 @@ uv run bp stats
 # Run the module, e.g. under a debugger
 uv run python -m bp_report.cli stats
 
-# Open a Python shell or JupyterLab with the project environment
+# Open a Python shell with the project environment
 uv run python
-uv run jupyter lab
 ```
 
 > [!tip]
@@ -181,6 +179,48 @@ uv tool uninstall bp-report
 
 > [!note]
 > Inside the repo, `uv run bp` needs none of this: it syncs `.venv` with `pyproject.toml` before every run.
+
+### Data analysis with JupyterLab and Spyder
+
+**JupyterLab** and **Spyder** are useful for questions the `bp` commands don't answer, e.g. morning vs evening readings, the effect of a medication change, or trying out a new statistic before it goes into `stats.py`.
+
+Both split into an **app** (the user interface) and a **kernel** (the Python process that runs the code). Only the kernel belongs in the project:
+
+| Part               | Installed                  | Why                                                                                           |
+| :----------------- | :------------------------- | :-------------------------------------------------------------------------------------------- |
+| **JupyterLab**     | Globally, as a **uv tool** | Large, not needed to run **bp**, and one install serves every project                         |
+| **Spyder**         | Globally, from the distro  | A Qt desktop app: the distro package brings a menu entry, the system theme and system updates |
+| **spyder-kernels** | In `.venv`, `dev` group    | Runs the code with the project's `pandas` and `bp_report`; pulls in **ipykernel** for Jupyter |
+
+The settings of both apps live in the home folder (`~/.jupyter`, `~/.config/spyder-py3`), wherever the app is installed. A uv tool gets its own environment in `~/.local/share/uv/tools/` and puts its commands into `~/.local/bin/`.
+
+```bash
+# 1. Install the apps globally
+uv tool install jupyterlab
+sudo zypper install spyder
+
+# 2. Register .venv as a Jupyter kernel named bp-report (once)
+uv run python -m ipykernel install --user --name bp-report --display-name "bp-report"
+
+# 3. Start JupyterLab and pick the bp-report kernel
+jupyter-lab
+```
+
+> [!note]
+> The apps may run on an older Python than the project. The kernel is a separate process that runs `.venv/bin/python`, so only the Spyder and **spyder-kernels** versions must match.
+
+> [!tip]
+> A uv tool exposes only the commands of the package it is named after. JupyterLab provides `jupyter-lab`, but not `jupyter`, which comes from **jupyter-core**. To get `jupyter` too, install with `uv tool install jupyterlab --with-executables-from jupyter-core`.
+
+In **Spyder**, set **Preferences → Python interpreter** to `.venv/bin/python` of the repo.
+
+For a one-off session without a global install, `uv run --with jupyterlab jupyter lab` adds JupyterLab to a temporary environment on top of `.venv`, without touching `pyproject.toml`.
+
+> [!warning]
+> Notebooks store their outputs, tables and plots included, inside the `.ipynb` file. Keep them in the data folder (e.g. `BP_HOME/notebooks/`), **_never in the repository_**.
+
+> [!note]
+> **spyder-kernels** must match the Spyder version (Spyder 6 needs spyder-kernels 3). The registered Jupyter kernel points to the absolute path of `.venv/bin/python`, so register it again after moving the repo folder.
 
 ### Bumping the version
 
