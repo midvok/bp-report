@@ -86,18 +86,18 @@ The other columns of Omron exports (`Symptoms`, `Consumed`, `TruRead`, `Position
 
 ### Columns
 
-| Column       | Type    | Description                                                                                                                           |
-| :----------- | :------ | :------------------------------------------------------------------------------------------------------------------------------------ |
-| `date`       | Text    | Date of the reading (`YYYY-MM-DD`).                                                                                                   |
-| `time`       | Text    | Time of the reading (`HH:MM`, empty if unknown).                                                                                      |
-| `sys`        | Integer | Systolic pressure (mmHg).                                                                                                             |
-| `dia`        | Integer | Diastolic pressure (mmHg).                                                                                                            |
-| `pulse`      | Integer | Pulse (bpm, may be empty).                                                                                                            |
-| `source`     | Text    | How the reading got in: the import's `source` column, the `--source` name, or `omron` for OMRON devices, else `legacy`.               |
-| `device`     | Text    | Device name (empty if unknown).                                                                                                       |
-| `ihb`        | Flag    | Irregular heartbeat detected.                                                                                                         |
-| `movement`   | Flag    | Body movement during the measurement.                                                                                                 |
-| `cuff_error` | Flag    | Cuff not wrapped correctly.                                                                                                           |
+| Column       | Type    | Description                                                                                                                                                 |
+| :----------- | :------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `date`       | Text    | Date of the reading (`YYYY-MM-DD`).                                                                                                                         |
+| `time`       | Text    | Time of the reading (`HH:MM`, empty if unknown).                                                                                                            |
+| `sys`        | Integer | Systolic pressure (mmHg).                                                                                                                                   |
+| `dia`        | Integer | Diastolic pressure (mmHg).                                                                                                                                  |
+| `pulse`      | Integer | Pulse (bpm, may be empty).                                                                                                                                  |
+| `source`     | Text    | How the reading got in: the import's `source` column, the `--source` name, `omron` for OMRON devices, `legacy` for other imports, or `manual` for `bp add`. |
+| `device`     | Text    | Device name (empty if unknown).                                                                                                                             |
+| `ihb`        | Flag    | Irregular heartbeat detected.                                                                                                                               |
+| `movement`   | Flag    | Body movement during the measurement.                                                                                                                       |
+| `cuff_error` | Flag    | Cuff not wrapped correctly.                                                                                                                                 |
 
 ```csv
 date,time,sys,dia,pulse,source,device,ihb,movement,cuff_error

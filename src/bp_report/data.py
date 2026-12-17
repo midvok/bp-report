@@ -89,6 +89,8 @@ def clean_text(col: pd.Series) -> pd.Series:
 #------------------------------------------------------------------------------
 # - ISO dates are parsed first, because day-first parsing would read
 #   "2026-12-05" as 12 May.
+# - Text that starts like an ISO date is never reread day first, so a typo
+#   such as "2026-13-01" stays unreadable instead of becoming 13 January.
 # - Other numeric dates are read day first ("5.12.2026" is 5 December).
 #------------------------------------------------------------------------------
 def parse_date(col: pd.Series) -> pd.Series:
@@ -103,7 +105,9 @@ def parse_date(col: pd.Series) -> pd.Series:
     """
     text = col.astype("string").str.strip()
     iso = pd.to_datetime(text, format="ISO8601", errors="coerce")
-    other = pd.to_datetime(text, format="mixed", dayfirst=True, errors="coerce")
+
+    not_iso = text.mask(text.str.match(r"\d{4}-", na=False))
+    other = pd.to_datetime(not_iso, format="mixed", dayfirst=True, errors="coerce")
     return iso.fillna(other).dt.strftime("%Y-%m-%d")
 
 

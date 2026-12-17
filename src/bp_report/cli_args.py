@@ -2,22 +2,44 @@
 Command-line options and help texts of bp.
 
 Builds the argparse parser that `bp -h` and `bp COMMAND -h` show, with the
-validators for dates, years and counts. Running the commands is up to cli.py.
+validators for dates, times, years, counts and readings. Running the commands
+is up to cli.py.
 """
 
 import argparse
-from datetime import date
+import re
+from datetime import date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from textwrap import dedent
 
+import pandas as pd
 
-def iso_date(text: str) -> str:
-    """Validate a YYYY-MM-DD argument."""
-    try:
-        return date.fromisoformat(text).isoformat()
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: '{text}'") from None
+from bp_report import data
+
+# Day and month without a year, e.g. "13/12", "13.12." or "13-12"
+DAY_MONTH = re.compile(r"(\d{1,2})[./-](\d{1,2})\.?")
+
+
+#------------------------------------------------------------------------------
+# - Accept the dates of the import format (see data.parse_date()), read day
+#   first, so "03/04/2026" is 3 April.
+# - A day and month without a year get the current year.
+# - Other dates without a year ("13 Dec") are refused, because pandas would
+#   put them in year 1.
+#------------------------------------------------------------------------------
+def loose_date(text: str) -> str:
+    """Validate a date argument, e.g. 2026-12-13 or 13/12, and return it as ISO."""
+    value = text.strip()
+    if match := DAY_MONTH.fullmatch(value):
+        value = f"{match[1]}.{match[2]}.{date.today().year}"
+
+    parsed = data.parse_date(pd.Series([value])).iloc[0]
+    if pd.isna(parsed) or parsed < "1900":
+        raise argparse.ArgumentTypeError(
+            f"not a date: '{text}' (e.g. 2026-12-13, 13.12.2026 or 13/12)"
+        )
+    return parsed
 
 
 def year(text: str) -> int:
@@ -32,6 +54,24 @@ def positive_int(text: str) -> int:
     if not (text.isdigit() and int(text) >= 1):
         raise argparse.ArgumentTypeError(f"not a whole number of at least 1: '{text}'")
     return int(text)
+
+
+def sys_dia(text: str) -> tuple[int, int]:
+    """Validate a SYS/DIA reading such as 132/84."""
+    match = re.fullmatch(r"(\d{2,3})/(\d{2,3})", text.strip())
+    if not match:
+        raise argparse.ArgumentTypeError(f"not a SYS/DIA reading: '{text}'")
+    return int(match[1]), int(match[2])
+
+
+def hh_mm(text: str) -> str:
+    """Validate a 24-hour time and return it as HH:MM."""
+    try:
+        return datetime.strptime(text, "%H:%M").strftime("%H:%M")
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not a 24-hour HH:MM time: '{text}'"
+        ) from None
 
 
 #------------------------------------------------------------------------------
@@ -125,6 +165,42 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    # bp add SYS/DIA [PULSE] [--date DATE] [--time HH:MM]
+    p = commands.add_parser(
+        "add",
+        help="Add one reading to the master table `bp.csv`",
+        description=dedent(
+            """\
+            Add one reading to `bp.csv` with the source `manual`. Without options,
+            it is dated now. With `--date` but no `--time`, its time is unknown.
+            It is checked like an import, so implausible readings are refused."""
+        ),
+        epilog=dedent(
+            """\
+            examples:
+              bp add 132/84
+              bp add 132/84 72
+              bp add 128/82 -t 07:30
+              bp add 128/82 -d 2026-12-15 -t 21:10"""
+        ),
+    )
+    p.add_argument(
+        "reading", type=sys_dia, metavar="SYS/DIA",
+        help="Systolic and diastolic pressure in mmHg, e.g. 132/84"
+    )
+    p.add_argument(
+        "pulse", nargs="?", type=positive_int, metavar="PULSE",
+        help="Pulse in bpm (default: none)"
+    )
+    p.add_argument(
+        "-d", "--date", dest="day", type=loose_date, metavar="DATE",
+        help="Day of the reading, e.g. 2026-12-13 or 13/12 (default: today)"
+    )
+    p.add_argument(
+        "-t", "--time", dest="clock", type=hh_mm, metavar="HH:MM",
+        help="Time of the reading, 24-hour (default: now, or unknown with `--date`)"
+    )
+
     # bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y]
     p = commands.add_parser(
         "stats",
@@ -155,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     period = p.add_argument_group("period")
     start = period.add_mutually_exclusive_group()
     start.add_argument(
-        "--from", dest="start", type=iso_date, metavar="DATE",
+        "--from", dest="start", type=loose_date, metavar="DATE",
         help="First day, YYYY-MM-DD (default: first reading)"
     )
     start.add_argument(
@@ -163,7 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Last N days, months etc. of the view, up to `--to`"
     )
     period.add_argument(
-        "--to", dest="end", type=iso_date, metavar="DATE",
+        "--to", dest="end", type=loose_date, metavar="DATE",
         help="Last day, YYYY-MM-DD (default: last reading)"
     )
 
@@ -205,11 +281,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     period = p.add_argument_group("period")
     period.add_argument(
-        "--from", dest="start", type=iso_date, metavar="DATE",
+        "--from", dest="start", type=loose_date, metavar="DATE",
         help="First day, YYYY-MM-DD (default: 90 days before `--to`)"
     )
     period.add_argument(
-        "--to", dest="end", type=iso_date, metavar="DATE",
+        "--to", dest="end", type=loose_date, metavar="DATE",
         help="Last day, YYYY-MM-DD (default: last reading)"
     )
 

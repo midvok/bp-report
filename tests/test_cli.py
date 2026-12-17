@@ -95,8 +95,44 @@ def test_inbox_warning(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stderr == (
         f"WARNING: {len(demo.EXPORTS)} un-imported files in {inbox}\n"
-        "Run `bp import` to merge the inbox.\n"
+        "         Run `bp import` to merge the inbox.\n"
+        "\n"
     )
+
+
+#------------------------------------------------------------------------------
+# bp add
+#------------------------------------------------------------------------------
+def test_add_reading(tmp_path: Path) -> None:
+    result = bp(tmp_path, "add", "132/84", "72", "-d", "2026-12-15", "-t", "7:30")
+    assert result.returncode == 0, result.stderr
+
+    row = data.read_master(tmp_path / "data" / "bp.csv").iloc[0]
+    assert (row["date"], row["time"]) == ("2026-12-15", "07:30")
+    assert (row["sys"], row["dia"], row["pulse"]) == (132, 84, 72)
+    assert row["source"] == "manual"
+
+
+def test_add_twice_adds_nothing(tmp_path: Path) -> None:
+    args = ["add", "132/84", "-d", "2026-12-15", "-t", "07:30"]
+    bp(tmp_path, *args)
+    result = bp(tmp_path, *args)
+
+    assert result.returncode == 0
+    assert "already in bp.csv" in result.stderr
+    assert len(data.read_master(tmp_path / "data" / "bp.csv")) == 1
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["84/132"], ["132-84"], ["132/84", "-t", "25:00"], ["132/84", "-d", "2999-01-01"]],
+    ids=["implausible", "format", "time", "future"],
+)
+def test_add_rejects(tmp_path: Path, args: list[str]) -> None:
+    result = bp(tmp_path, "add", *args)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "data" / "bp.csv").exists()
 
 
 #------------------------------------------------------------------------------

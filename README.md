@@ -108,6 +108,7 @@ bp COMMAND [ARGS] [OPTIONS]
 **Commands**:
 
 - [`bp import [FILE...]`](#bp-import-file): Merge Omron exports and other import files into `bp.csv`.
+- [`bp add SYS/DIA [PULSE]`](#bp-add-sysdia-pulse): Add one reading to `bp.csv` by hand.
 - [`bp stats`](#bp-stats): Print daily averages and the period average.
 - [`bp report`](#bp-report): Write the PDF report for a date range.
 - [`bp trend`](#bp-trend): Write the one-page long-term trend report.
@@ -139,6 +140,19 @@ Prints the number of readings and new readings per file, the implausible reading
 
 > [!tip]
 > `data/imported/` holds every imported file, including the old workbook readings, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
+
+---
+
+### `bp add SYS/DIA [PULSE]`
+
+Adds one reading to `bp.csv`, e.g. from a device without an export. The reading gets the source `manual` and is checked like an import, so implausible values are refused and a reading already in `bp.csv` is not added twice.
+
+- **Without options**: dates the reading now.
+- `-d, --date DATE`: Day of the reading, in any [import date format](docs/data-format.md#values) such as `2026-12-13` or `13.12.2026`; a day and month without a year (`13.12.` or `13/12`) are in the current year. Without `--time`, its time is **_unknown_**.
+- `-t, --time HH:MM`: Time of the reading, 24-hour; without `--date`, the day is today.
+- `PULSE`: Pulse in bpm (optional).
+
+Readings in the future are refused, so give `--date` for last night's reading after midnight.
 
 ---
 

@@ -7,6 +7,7 @@ reports for a period or the long term.
 Usage:
     bp [-h] [-V] [--demo] COMMAND ...
     bp import [--source NAME] [FILE ...]
+    bp add SYS/DIA [PULSE] [-d DATE] [-t HH:MM]
     bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
@@ -19,6 +20,7 @@ Options:
 
 Commands:
     import  Merge import files into the master table `bp.csv`
+    add     Add one reading to the master table `bp.csv`
     stats   Print statistics in the terminal
     report  Generate the PDF report for a period
     trend   Generate the long-term PDF trend report
@@ -38,7 +40,7 @@ The file formats are specified in `docs/data-format.md`.
 
 import shutil
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -123,6 +125,55 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
             print(f"  -> {target.relative_to(folder.root)}")
 
 
+#------------------------------------------------------------------------------
+# - The reading goes through normalize() and merge() like an import, so the
+#   plausibility check and the duplicate rules are the same.
+# - Without a date, the reading is dated now; a date alone leaves the time
+#   unknown rather than inventing one.
+#------------------------------------------------------------------------------
+def cmd_add(
+    folder: DataDir,
+    reading: tuple[int, int],
+    pulse: int | None,
+    day: str | None,
+    clock: str | None,
+) -> None:
+    """Add one reading to bp.csv, dated now unless a date or time is given."""
+    now = datetime.now()
+    if day is None:
+        day = now.date().isoformat()
+        clock = clock or now.strftime("%H:%M")
+
+    sys_, dia = reading
+    when = f"{day} {clock}" if clock else day
+    label = f"{sys_}/{dia} on {when}"
+    if (day, clock or "00:00") > (now.date().isoformat(), now.strftime("%H:%M")):
+        msg.die(f"{when} is in the future.")
+
+    # 1. Check the reading like an import row
+    raw = pd.DataFrame([{
+        "date": day,
+        "time": clock,
+        "sys": sys_,
+        "dia": dia,
+        "pulse": pulse
+    }])
+    readings, rejected = data.normalize(raw, "manual")
+    if not rejected.empty:
+        msg.die(f"Implausible reading {label}.")
+
+    # 2. Merge it, unless bp.csv already has it
+    master, added = data.merge(data.read_master(folder.master), readings)
+    if not added:
+        msg.warning(f"{label} is already in bp.csv")
+        return
+
+    data.write_master(master, folder.master)
+    pulse_text = f" (pulse {pulse})" if pulse else ""
+    msg.success(f"Added {sys_}/{dia}{pulse_text} on {when}")
+    print(f"bp.csv: {len(master)} readings")
+
+
 def load_readings(folder: DataDir) -> pd.DataFrame:
     """Read bp.csv, or exit with a hint if there is nothing to summarize."""
     master = data.read_master(folder.master)
@@ -197,8 +248,13 @@ def warn_inbox(folder: DataDir, import_cmd: str) -> None:
         return
 
     noun = "file" if len(waiting) == 1 else "files"
-    msg.warning(f"{len(waiting)} un-imported {noun} in {folder.inbox.resolve()}")
-    msg.hint(f"Run `{import_cmd}` to merge the inbox.")
+    msg.warning(
+        f"{len(waiting)} un-imported {noun} in {folder.inbox.resolve()}",
+        hint=f"Run `{import_cmd}` to merge the inbox.",
+    )
+
+    # Keep the warning apart from the command's own output
+    print(file=sys.stderr)
 
 
 #------------------------------------------------------------------------------
@@ -229,6 +285,8 @@ def main() -> None:
     match args.command:
         case "import":
             cmd_import(folder, args.files, args.source)
+        case "add":
+            cmd_add(folder, args.reading, args.pulse, args.day, args.clock)
         case "stats":
             cmd_stats(folder, args.start, args.end, args.freq, args.last_n)
         case "report":

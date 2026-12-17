@@ -94,6 +94,11 @@ def test_parse_date_mixed_column() -> None:
     assert pd.isna(result.iloc[2])
 
 
+def test_parse_date_broken_iso() -> None:
+    # A typo in an ISO date must not be reread day first as another date
+    assert pd.isna(data.parse_date(pd.Series(["2026-13-01"])).iloc[0])
+
+
 #------------------------------------------------------------------------------
 # parse_time
 #------------------------------------------------------------------------------
