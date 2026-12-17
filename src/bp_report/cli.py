@@ -40,27 +40,13 @@ import shutil
 import sys
 from datetime import date, timedelta
 from pathlib import Path
-from typing import NoReturn
 
 import pandas as pd
-from rich.console import Console
 
 from bp_report import console, data, demo, report, stats, trend
+from bp_report import messages as msg
 from bp_report.cli_args import build_parser
 from bp_report.datadir import DataDir, DataDirError
-
-# Errors go to stderr in the theme's red, and without color when redirected
-ERR = Console(
-    stderr=True,
-    color_system="standard" if sys.stderr.isatty() else None,
-    highlight=False,
-)
-
-
-def fail(message: str) -> NoReturn:
-    """Print an error in red on stderr and exit with status 1."""
-    ERR.print(f"ERROR: {message}", style="bold red", markup=False, soft_wrap=True)
-    sys.exit(1)
 
 
 def open_data_dir(must_exist: bool = True) -> DataDir:
@@ -68,7 +54,7 @@ def open_data_dir(must_exist: bool = True) -> DataDir:
     try:
         return DataDir.from_env(must_exist)
     except DataDirError as err:
-        fail(str(err))
+        msg.die(str(err))
 
 
 #------------------------------------------------------------------------------
@@ -86,7 +72,7 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
 
     shutil.rmtree(folder.root, ignore_errors=True)
     demo.create(folder.root)
-    print(f"Demo data written to {folder.root}", file=sys.stderr)
+    msg.success(f"Demo data written to {folder.root}")
     print("Run `bp --demo import` to merge its inbox.", file=sys.stderr)
     return folder
 
@@ -118,7 +104,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
         try:
             readings, rejected = data.load_export(path, source)
         except ValueError as err:
-            print(f"SKIPPED {path.name}: {err}", file=sys.stderr)
+            msg.warning(f"Skipped {path.name}: {err}")
             continue
 
         master, added = data.merge(master, readings)
@@ -126,7 +112,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
         print(f"{path.name}: {len(readings)} readings, {added} new")
 
         if not rejected.empty:
-            print(f"  {len(rejected)} implausible readings skipped:", file=sys.stderr)
+            msg.warning(f"{len(rejected)} implausible readings skipped:")
             cols = ["date", "time", "sys", "dia", "pulse"]
             print(rejected[cols].to_string(index=False), file=sys.stderr)
 
@@ -144,7 +130,7 @@ def load_readings(folder: DataDir) -> pd.DataFrame:
     """Read bp.csv, or exit with a hint if there is nothing to summarize."""
     master = data.read_master(folder.master)
     if master.empty:
-        sys.exit(f"No readings in {folder.master}; run `bp import` first.")
+        msg.die(f"No readings in {folder.master}; run `bp import` first.")
 
     return master
 
@@ -179,7 +165,7 @@ def cmd_stats(
 
     daily = stats.daily_means(master, start, end)
     if daily.empty:
-        sys.exit("No readings in this period.")
+        msg.die("No readings in this period.")
 
     if freq in console.PERIOD_TITLES:
         console.OUT.print(console.period_view(daily, freq))
@@ -196,7 +182,7 @@ def cmd_report(folder: DataDir, start: str | None, end: str | None) -> None:
     try:
         print(report.build(master, start, end, folder))
     except ValueError as err:
-        sys.exit(str(err))
+        msg.die(str(err))
 
 
 def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
@@ -204,7 +190,7 @@ def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
     try:
         print(trend.build(load_readings(folder), first, last, folder))
     except ValueError as err:
-        sys.exit(str(err))
+        msg.die(str(err))
 
 
 #------------------------------------------------------------------------------
