@@ -142,6 +142,7 @@ dependencies = [
     { name = "numpy" },
     { name = "openpyxl" },
     { name = "pandas" },
+    { name = "platformdirs" },
     { name = "python-dotenv" },
     { name = "rich" },
 ]
@@ -163,6 +164,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=3.1.2" },
+    { name = "platformdirs", specifier = ">=4.14.10" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "rich", specifier = ">=15.0.0" },
 ]

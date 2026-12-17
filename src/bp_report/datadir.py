@@ -1,9 +1,16 @@
 """
 Locate the data folder and the files in it.
 
-The data folder holds the readings, the import inbox, the reports and the
-patient profile; its layout is specified in docs/data-format.md. Its path is
-set as BP_HOME in the environment or in .env in the repository root.
+The data folder holds the readings, import inbox, reports, and patient profile;
+its layout is specified in `docs/data-format.md`.
+
+Folder locations:
+- Regular data folder: Set via the `BP_HOME` environment variable or in `.env`
+  in the repository root.
+- Demo data folder: Stored in the user's cache directory depending on the OS:
+  - Linux: `~/.cache` (overridden by `XDG_CACHE_HOME`)
+  - macOS: `~/Library/Caches` (overridden by `XDG_CACHE_HOME`)
+  - Windows: `%LOCALAPPDATA%`
 """
 
 import os
@@ -12,6 +19,7 @@ from pathlib import Path
 from typing import Self
 
 from dotenv import load_dotenv
+from platformdirs import user_cache_path
 
 ENV_VAR = "BP_HOME"
 
@@ -53,6 +61,11 @@ class DataDir:
     def profile(self) -> Path:
         """Patient details for the report header."""
         return self.root / "profile.toml"
+
+    @classmethod
+    def demo(cls) -> Self:
+        """Return the demo data folder in the user's cache folder."""
+        return cls(user_cache_path("bp-report", appauthor=False) / "demo")
 
     @classmethod
     def from_env(cls, must_exist: bool = True) -> Self:

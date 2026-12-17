@@ -79,12 +79,17 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=dedent(
             """\
             Run `bp COMMAND -h` for detailed help on a command.
-            Paths are relative to the data folder set by `BP_HOME` (see `.env.example`)."""
+            Paths are relative to the data folder set by `BP_HOME` (see `.env.example`).
+            Try `bp --demo stats` to see bp on synthetic data."""
         ),
     )
     parser.add_argument(
         "-V", "--version", action="version", version=f"%(prog)s {version('bp-report')}",
         help="Show the version"
+    )
+    parser.add_argument(
+        "--demo", action="store_true",
+        help="Use the demo data folder instead of BP_HOME"
     )
     commands = parser.add_subparsers(
         title="commands", dest="command", metavar="COMMAND", required=True
@@ -238,21 +243,25 @@ def build_parser() -> argparse.ArgumentParser:
     # bp demo
     commands.add_parser(
         "demo",
-        help="Fill an empty data folder with synthetic demo data",
+        help="Rebuild the demo data folder with synthetic readings",
         description=dedent(
             """\
-            Fill the data folder set by `BP_HOME` with eight years of synthetic
-            readings up to yesterday: older ones in `data/bp.csv`, the latest
-            months as CSV and XLSX exports in `data/inbox/`, and a demo
-            `profile.toml`. The folder must be new or empty, so real data is
-            never touched."""
+            Rebuild the demo data folder in the user cache with eight years of
+            synthetic readings up to yesterday: older ones in `data/bp.csv`, the
+            latest months as CSV and XLSX exports in `data/inbox/`, and a demo
+            `profile.toml`. It never reads `BP_HOME`, so real data is never
+            touched.
+
+            Run any command with `bp --demo` to use this folder; it is built on
+            first use. Run `bp demo` again to start over or to move the
+            readings up to yesterday."""
         ),
         epilog=dedent(
             """\
             examples:
-              BP_HOME=~/bp-demo bp demo
-              BP_HOME=~/bp-demo bp import
-              BP_HOME=~/bp-demo bp stats"""
+              bp demo
+              bp --demo import
+              bp --demo stats"""
         ),
     )
 

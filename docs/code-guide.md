@@ -31,7 +31,7 @@ reports/BP_trend_*.pdf         ← bp trend
 | `cli.py`      | Runs the commands; the only module that prints to the terminal        |
 | `cli_args.py` | Command-line options, argument validators and help texts              |
 | `console.py`  | Terminal output: dashboard and period tables                          |
-| `datadir.py`  | Finds the data folder from `BP_HOME` and names the files in it        |
+| `datadir.py`  | Finds the data folder from `BP_HOME` or the demo folder, names files  |
 | `data.py`     | Import, normalization and merging of `bp.csv`                         |
 | `stats.py`    | All calculations: daily, monthly, quarterly and yearly figures        |
 | `report.py`   | Visit report; also shared drawing helpers (colors, shading, rounding) |
@@ -45,6 +45,7 @@ reports/BP_trend_*.pdf         ← bp trend
 | **matplotlib**        | Charts, tables and the PDF pages                            | Draws charts and tables on one page and writes multi-page PDFs on its own           |
 | **openpyxl**          | Reading `.xlsx` files                                       | The engine pandas uses for Excel files; never imported directly                     |
 | **python-dotenv**     | Loading `BP_HOME` from `.env`                               | Keeps the private data path out of the code                                         |
+| **platformdirs**      | Finding the user cache folder for the demo data             | Knows the cache folder of Linux, macOS and Windows                                  |
 | **tomllib** (stdlib)  | Reading `profile.toml`                                      | Built into Python, no extra dependency                                              |
 | **argparse** (stdlib) | Commands and options                                        | Built into Python and enough for four commands                                      |
 

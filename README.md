@@ -103,6 +103,7 @@ bp COMMAND [ARGS] [OPTIONS]
 
 - `-h, --help`: Show the help.
 - `-V, --version`: Show the version.
+- `--demo`: Use the demo data folder instead of `BP_HOME` (see [`bp demo`](#bp-demo)).
 
 **Commands**:
 
@@ -110,7 +111,7 @@ bp COMMAND [ARGS] [OPTIONS]
 - [`bp stats`](#bp-stats): Print daily averages and the period average.
 - [`bp report`](#bp-report): Write the PDF report for a date range.
 - [`bp trend`](#bp-trend): Write the one-page long-term trend report.
-- [`bp demo`](#bp-demo): Fill an empty data folder with synthetic demo data.
+- [`bp demo`](#bp-demo): Rebuild the demo data folder with synthetic readings.
 
 **Examples**:
 
@@ -180,19 +181,31 @@ The page shows quarterly averages with their typical range (25th to 75th percent
 
 ### `bp demo`
 
-Fills the data folder set by `BP_HOME` with **synthetic** demo data, to try **bp** without real readings or to make screenshots:
+Rebuilds the **demo data folder** with **synthetic** readings, to try **bp** without real data or to make screenshots. With the **`--demo`** option, every command uses this folder instead of `BP_HOME`; **bp** builds it on first use. Run `bp demo` again to start over or to move the readings up to yesterday.
+
+```bash
+bp --demo import
+bp --demo stats
+bp --demo report
+bp demo           # Start over, for example to import again
+```
+
+The demo folder holds:
 
 - **`data/bp.csv`**: eight years of readings of a made-up patient up to six months ago: first sparse **legacy** rows, then **OMRON** readings with time, pulse and flags.
 - **`data/inbox/`**: the last seven months up to yesterday as an OMRON connect-style CSV and XLSX export, overlapping `bp.csv` by one month and with one broken reading for `bp import` to skip.
 - **`profile.toml`**: a demo patient for the report header.
 
-The folder **_must be new or empty_**, so `bp demo` never touches real data. Runs on the same day generate the same data.
+It lives in the user cache folder, and `bp demo` prints its path. Demo commands **_never read `BP_HOME` or `.env`_**, so they never touch real data. Runs on the same day generate the same data.
 
-```bash
-BP_HOME=~/bp-demo bp demo
-BP_HOME=~/bp-demo bp import
-BP_HOME=~/bp-demo bp trend
-```
+| OS      | Demo folder                            |
+| :------ | :------------------------------------- |
+| Linux   | `~/.cache/bp-report/demo`              |
+| macOS   | `~/Library/Caches/bp-report/demo`      |
+| Windows | `%LOCALAPPDATA%\bp-report\Cache\demo`  |
+
+> [!warning]
+> `bp demo` **_deletes everything in the demo folder_**, including reports made there.
 
 ## Installation
 

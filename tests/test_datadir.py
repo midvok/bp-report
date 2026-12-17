@@ -5,6 +5,7 @@ Each test sets BP_HOME with monkeypatch, which restores it afterwards. An
 empty value counts as unset and keeps the repo's .env from filling it in.
 """
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,13 @@ def test_paths_inside_data_dir() -> None:
     assert folder.imported == Path("bp/data/imported")
     assert folder.reports == Path("bp/reports")
     assert folder.profile == Path("bp/profile.toml")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ignores XDG_CACHE_HOME")
+def test_demo_in_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+    assert DataDir.demo().root == tmp_path / "bp-report" / "demo"
 
 
 def test_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,7 +5,7 @@ Merge readings from CSV or XLSX files, print statistics and create PDF
 reports for a period or the long term.
 
 Usage:
-    bp [-h] [-V] COMMAND ...
+    bp [-h] [-V] [--demo] COMMAND ...
     bp import [--source NAME] [FILE ...]
     bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y]
     bp report [--from DATE] [--to DATE]
@@ -15,25 +15,28 @@ Usage:
 Options:
     -h, --help     Show help
     -V, --version  Show the version
+    --demo         Use the demo data folder instead of BP_HOME
 
 Commands:
     import  Merge import files into the master table `bp.csv`
     stats   Print statistics in the terminal
     report  Generate the PDF report for a period
     trend   Generate the long-term PDF trend report
-    demo    Fill an empty data folder with synthetic demo data
+    demo    Rebuild the demo data folder with synthetic readings
 
 Examples:
     bp import
     bp stats -M --last 12
     bp report --from 2026-06-01
     bp trend --from 2023
+    bp --demo stats
 
 Run `bp COMMAND -h` for detailed help on a command.
 Paths are relative to the data folder set by `BP_HOME` (see `.env.example`).
 The file formats are specified in `docs/data-format.md`.
 """
 
+import shutil
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -66,6 +69,26 @@ def open_data_dir(must_exist: bool = True) -> DataDir:
         return DataDir.from_env(must_exist)
     except DataDirError as err:
         fail(str(err))
+
+
+#------------------------------------------------------------------------------
+# - The demo folder is in the user cache, so it never needs BP_HOME or .env,
+#   and demo commands never touch real data.
+# - The folder belongs to bp, so a rebuild deletes it whole.
+# - A folder without bp.csv counts as missing, so a broken build is redone.
+# - Notes go to stderr, so stdout stays clean for the report paths.
+#------------------------------------------------------------------------------
+def open_demo_dir(rebuild: bool = False) -> DataDir:
+    """Return the demo folder, built if missing or if asked to rebuild."""
+    folder = DataDir.demo()
+    if folder.master.is_file() and not rebuild:
+        return folder
+
+    shutil.rmtree(folder.root, ignore_errors=True)
+    demo.create(folder.root)
+    print(f"Demo data written to {folder.root}", file=sys.stderr)
+    print("Run `bp --demo import` to merge its inbox.", file=sys.stderr)
+    return folder
 
 
 #------------------------------------------------------------------------------
@@ -184,22 +207,12 @@ def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
         sys.exit(str(err))
 
 
-def cmd_demo(folder: DataDir) -> None:
-    """Write demo data into the data folder and print the next steps."""
-    try:
-        demo.create(folder.root)
-    except FileExistsError as err:
-        fail(str(err))
-
-    print(f"Demo data written to {folder.root}")
-    print("Run the next commands with the same BP_HOME, starting with `bp import`.")
-
-
 #------------------------------------------------------------------------------
 # ENTRY POINT
 #------------------------------------------------------------------------------
 # - Help, version and argument errors exit inside parse_args(), before the
 #   data folder is looked up, so they work without BP_HOME.
+# - The --demo option goes before the command, like -V.
 # - The data folder is found once here and handed to the command, so no
 #   module keeps it as global state.
 #------------------------------------------------------------------------------
@@ -207,12 +220,13 @@ def main() -> None:
     """Parse the command line and run the chosen command."""
     args = build_parser().parse_args()
 
-    # The demo creates its folder, every other command needs an existing one
-    if args.command == "demo":
-        cmd_demo(open_data_dir(must_exist=False))
-        return
+    # Demo data never needs BP_HOME; `bp demo` rebuilds it at once
+    if args.demo or args.command == "demo":
+        folder = open_demo_dir(rebuild=args.command == "demo")
+    else:
+        folder = open_data_dir()
 
-    folder = open_data_dir()
+    # No case for demo: open_demo_dir() has already rebuilt the folder
     match args.command:
         case "import":
             cmd_import(folder, args.files, args.source)

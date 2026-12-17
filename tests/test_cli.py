@@ -4,7 +4,9 @@ Smoke tests: run the bp command on the demo data folder.
 They check that the commands work together end to end (exit codes, files
 written and moved), not the numbers or the PDF layout: the unit tests cover
 the numbers, and the PDFs are checked by eye. Each command runs in its own
-process with BP_HOME set to a temporary folder, just as from the shell.
+process with BP_HOME set to a temporary folder, just as from the shell; the
+demo commands get a temporary cache folder through XDG_CACHE_HOME (not on
+Windows, which ignores it).
 """
 
 import os
@@ -22,11 +24,11 @@ from bp_report import data, demo
 #------------------------------------------------------------------------------
 # Helpers and fixtures
 #------------------------------------------------------------------------------
-def bp(home: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run bp with the given data folder ("" for unset) and return its result."""
+def bp(home: Path | str, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    """Run bp with a data folder ("" for unset) and extra environment variables."""
     return subprocess.run(
         [sys.executable, "-m", "bp_report.cli", *args],
-        env=os.environ | {"BP_HOME": str(home)},
+        env=os.environ | {"BP_HOME": str(home)} | env,
         capture_output=True,
         text=True,
     )
@@ -36,26 +38,16 @@ def bp(home: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
 def home(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Create the demo data folder and import its inbox, once for this file."""
     home = tmp_path_factory.mktemp("demo")
-    for command in ("demo", "import"):
-        result = bp(home, command)
-        assert result.returncode == 0, result.stderr
+    demo.create(home)
 
+    result = bp(home, "import")
+    assert result.returncode == 0, result.stderr
     return home
 
 
 #------------------------------------------------------------------------------
-# bp demo
+# Demo data
 #------------------------------------------------------------------------------
-def test_demo_refuses_folder_with_files(tmp_path: Path) -> None:
-    (tmp_path / "bp.csv").write_text("real data")
-
-    result = bp(tmp_path, "demo")
-
-    assert result.returncode != 0
-    assert "new or empty folder" in result.stderr
-    assert (tmp_path / "bp.csv").read_text() == "real data"
-
-
 def test_demo_is_repeatable(tmp_path: Path) -> None:
     # A fixed end, so a run across midnight can't change the dates
     demo.create(tmp_path / "a", end=date(2026, 12, 15))
@@ -92,6 +84,35 @@ def test_reimport_adds_nothing(home: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert "0 new" in result.stdout
+
+
+#------------------------------------------------------------------------------
+# bp demo and bp --demo
+#------------------------------------------------------------------------------
+# BP_HOME is unset in both: demo commands must work without it
+def test_demo_command_rebuilds(tmp_path: Path) -> None:
+    old_report = tmp_path / "bp-report" / "demo" / "reports" / "old.pdf"
+
+    for _ in range(2):
+        result = bp("", "demo", XDG_CACHE_HOME=str(tmp_path))
+
+        assert result.returncode == 0, result.stderr
+        assert "Demo data written" in result.stderr
+        assert not old_report.exists()
+
+        old_report.parent.mkdir(exist_ok=True)
+        old_report.write_text("old report")
+
+
+def test_demo_flag(tmp_path: Path) -> None:
+    first = bp("", "--demo", "stats", XDG_CACHE_HOME=str(tmp_path))
+    again = bp("", "--demo", "stats", XDG_CACHE_HOME=str(tmp_path))
+
+    assert first.returncode == 0, first.stderr
+    assert "Demo data written" in first.stderr
+    assert again.returncode == 0, again.stderr
+    assert again.stderr == ""  # Built once, so not rebuilt
+    assert (tmp_path / "bp-report" / "demo" / "data" / "bp.csv").is_file()
 
 
 #------------------------------------------------------------------------------
@@ -142,7 +163,7 @@ def test_help_without_data_dir(option: str) -> None:
     assert result.stdout
 
 
-@pytest.mark.parametrize("command", ["import", "stats", "report", "trend", "demo"])
+@pytest.mark.parametrize("command", ["import", "stats", "report", "trend"])
 def test_commands_without_data_dir(command: str) -> None:
     result = bp("", command)
 

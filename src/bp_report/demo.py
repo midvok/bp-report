@@ -91,8 +91,8 @@ CUFF_OK = {1: "Not OK", 0: "OK"}
 
 PROFILE = """\
 # Demo patient: every reading in this folder is synthetic
-name = "Demo Patient"
-born = "1961-04-12"
+name = "John von Demo"
+born = "Jan 1, 1970"
 device = "OMRON Complete"
 """
 

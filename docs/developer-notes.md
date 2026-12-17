@@ -412,11 +412,11 @@ uv run pytest -k merge
 | `conftest.py`     | Setup       | Points `BP_HOME` at a temporary folder for the whole run                |
 | `test_stats.py`   | Unit tests  | Daily and period averages, percentiles, days over the limit             |
 | `test_data.py`    | Unit tests  | Header, date, time and flag parsing, plausibility, merging, master file |
-| `test_datadir.py` | Unit tests  | Data folder from `BP_HOME`, missing or unset folder, file paths         |
-| `test_cli.py`     | Smoke tests | Every `bp` command on the demo data folder: exit codes and files        |
+| `test_datadir.py` | Unit tests  | Data folder from `BP_HOME` or the cache, missing or unset folder, paths |
+| `test_cli.py`     | Smoke tests | Every `bp` command on the demo data folder, `--demo` rebuilds           |
 
 - **Unit tests** call one function with a few hand-made rows, so every expected value can be checked on paper. They run in under a second.
-- **Smoke tests** run the real `bp` command in its own process on the data from `bp demo`. They take a few seconds, mostly for starting Python and drawing the PDFs.
+- **Smoke tests** run the real `bp` command in its own process on synthetic data from `demo.py`. They take a few seconds, mostly for starting Python and drawing the PDFs.
 
 > [!important]
 > Tests **_never use the real data folder_**: `conftest.py` points `BP_HOME` at a temporary folder for the whole run, and the smoke tests pass their own temporary folder to every command. The header of each run shows the folder in use.
