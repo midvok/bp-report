@@ -187,6 +187,28 @@ def test_stats(home: Path, args: list[str]) -> None:
     assert result.stdout.strip()
 
 
+@pytest.mark.parametrize(
+    ("view", "fmt"),
+    [("-D", "csv"), ("-M", "xlsx"), ("-Y", "csv")],
+)
+def test_stats_export(home: Path, view: str, fmt: str) -> None:
+    result = bp(home, "stats", view, f"--{fmt}")
+    assert result.returncode == 0, result.stderr
+
+    path = Path(result.stdout.strip())
+    assert path.parent == home / "reports"
+    table = pd.read_csv(path) if fmt == "csv" else pd.read_excel(path)
+    assert table.columns[0] == ("date" if view == "-D" else "period")
+    assert not table.empty
+
+
+def test_stats_export_needs_view(home: Path) -> None:
+    result = bp(home, "stats", "--csv")
+
+    assert result.returncode == 1
+    assert "needs a period or a view" in result.stderr
+
+
 @pytest.mark.parametrize("command", ["report", "trend"])
 def test_pdf_commands(home: Path, command: str) -> None:
     result = bp(home, command)

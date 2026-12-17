@@ -215,7 +215,11 @@ def build_parser() -> argparse.ArgumentParser:
               - averages for the last 90, 30 and 7 days
 
             With a period or a view option, print one row per day, month, quarter
-            or year, and a summary of the whole period."""
+            or year, and a summary of the whole period.
+
+            With `--csv` or `--xlsx`, write that table without the summary to
+            `reports/BP_stats_<view>_<first day>_to_<last day>.csv` or `.xlsx`
+            and print its path."""
         ),
         epilog=dedent(
             """\
@@ -224,7 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
               bp stats --from 2026-06-01 --to 2026-12-06
               bp stats -M --from 2026-01-01
               bp stats -D --last 14
-              bp stats -M -n 12"""
+              bp stats -M -n 12
+              bp stats -M -n 12 --xlsx"""
         ),
     )
 
@@ -260,6 +265,17 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument(
         "-Y", "--yearly", dest="freq", action="store_const", const="Y",
         help="One row per calendar year"
+    )
+
+    # One export format at a time, stored as the file suffix
+    export = p.add_argument_group("export").add_mutually_exclusive_group()
+    export.add_argument(
+        "--csv", dest="fmt", action="store_const", const="csv",
+        help="Write the table to a CSV file in `reports/` instead"
+    )
+    export.add_argument(
+        "--xlsx", dest="fmt", action="store_const", const="xlsx",
+        help="Write the table to an XLSX file in `reports/` instead"
     )
 
     # bp report [--from DATE] [--to DATE]

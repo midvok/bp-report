@@ -8,7 +8,7 @@ Usage:
     bp [-h] [-V] [--demo] COMMAND ...
     bp import [--source NAME] [FILE ...]
     bp add SYS/DIA [PULSE] [-d DATE] [-t HH:MM]
-    bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y]
+    bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y] [--csv | --xlsx]
     bp report [--from DATE] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
     bp demo
@@ -45,7 +45,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from bp_report import console, data, demo, report, stats, trend
+from bp_report import console, data, demo, export, report, stats, trend
 from bp_report import messages as msg
 from bp_report.cli_args import build_parser
 from bp_report.datadir import DataDir, DataDirError
@@ -193,6 +193,8 @@ def last_start(end: str, freq: str, count: int) -> str:
 # - With --last, the start is counted back in calendar units of the view, so
 #   days without readings give fewer rows, and the current period may be
 #   partial.
+# - An export writes the table of the view only; the dashboard mixes several
+#   tables, so it can't be exported.
 #------------------------------------------------------------------------------
 def cmd_stats(
     folder: DataDir,
@@ -200,10 +202,14 @@ def cmd_stats(
     end: str | None,
     freq: str | None,
     last_n: int | None,
+    fmt: str | None,
 ) -> None:
-    """Print the dashboard, or the averages of a period per day, month etc."""
+    """Print the dashboard or the averages of a period, or export the table."""
     master = load_readings(folder)
     if not (start or end or freq or last_n):
+        if fmt:
+            msg.die(f"`--{fmt}` needs a period or a view, e.g. `bp stats -M --{fmt}`.")
+
         console.OUT.print(console.dashboard(master, folder.master))
         return
 
@@ -215,7 +221,9 @@ def cmd_stats(
     if daily.empty:
         msg.die("No readings in this period.")
 
-    if freq in console.PERIOD_TITLES:
+    if fmt:
+        print(export.build(daily, freq or "D", fmt, folder))
+    elif freq in console.PERIOD_TITLES:
         console.OUT.print(console.period_view(daily, freq))
     else:
         console.OUT.print(console.daily_view(daily))
@@ -288,7 +296,7 @@ def main() -> None:
         case "add":
             cmd_add(folder, args.reading, args.pulse, args.day, args.clock)
         case "stats":
-            cmd_stats(folder, args.start, args.end, args.freq, args.last_n)
+            cmd_stats(folder, args.start, args.end, args.freq, args.last_n, args.fmt)
         case "report":
             cmd_report(folder, args.start, args.end)
         case "trend":

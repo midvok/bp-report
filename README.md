@@ -162,6 +162,7 @@ Prints the average SYS and DIA of each day with the number of readings, followed
 
 - `--from DATE`: First day (`YYYY-MM-DD`); default: first reading.
 - `--to DATE`: Last day (`YYYY-MM-DD`); default: last reading.
+- `--csv`, `--xlsx`: Write the table of the view, without the summary, to `reports/BP_stats_<view>_<first day>_to_<last day>.csv` or `.xlsx` instead of printing it. Shares of high days are fractions from 0 to 1, shown as percent in XLSX. Needs a period or view option. Prefer XLSX for Excel where the decimal separator is a comma.
 
 ---
 
