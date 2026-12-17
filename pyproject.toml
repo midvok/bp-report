@@ -1,6 +1,6 @@
 [project]
 name = "bp-report"
-version = "0.0.4"
+version = "0.0.5"
 description = "Blood pressure report generator"
 readme = "README.md"
 authors = [

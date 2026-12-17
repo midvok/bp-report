@@ -298,14 +298,15 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         master: Current master table.
         new:    Normalized readings to add.
     Returns:
-        A tuple of (merged table sorted by date and time, number of new rows).
+        A tuple of (merged table, newest reading first, number of new rows).
     """
     # Sort rows with a pulse last, keeping file order otherwise, then keep the last
     combined = pd.concat([master, new], ignore_index=True)
     combined = combined.sort_values("pulse", key=lambda s: s.notna(), kind="stable")
 
+    # Newest first, like OMRON exports; untimed readings end their day
     merged = combined.drop_duplicates(KEY, keep="last").sort_values(
-        ["date", "time"], na_position="first", ignore_index=True
+        ["date", "time"], ascending=False, na_position="last", ignore_index=True
     )
     return merged, len(merged) - len(master)
 

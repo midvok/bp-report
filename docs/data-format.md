@@ -76,7 +76,7 @@ The other columns of Omron exports (`Symptoms`, `Consumed`, `TruRead`, `Position
 
 ## Master table
 
-`data/bp.csv` holds every reading once, sorted by date and time. Within a day, readings without a time come first. **bp** writes it atomically, so a crash never leaves a half-written file. Edit it by hand only to fix mistakes, and keep the column order and formats.
+`data/bp.csv` holds every reading once, newest first. Within a day, readings without a time come last. **bp** writes it atomically, so a crash never leaves a half-written file. Edit it by hand only to fix mistakes, and keep the column order and formats.
 
 ### File format
 

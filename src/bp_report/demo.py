@@ -210,7 +210,7 @@ def sample(
 def readings(
     rng: np.random.Generator, levels: pd.DataFrame, omron_start: pd.Timestamp
 ) -> pd.DataFrame:
-    """Return all readings of the measured days as a sorted master table."""
+    """Return all readings of the measured days as a master table, newest first."""
     variation = rng.normal(0, [6, 4], (len(levels), 2)) * levels[["spread"]].to_numpy()
     days = levels[["sys", "dia"]] + variation
     legacy = days[days.index < omron_start]
@@ -225,7 +225,9 @@ def readings(
         sample(rng, omron[evening], -2, (19, 22)),
     ])
     rows = rows.reindex(columns=list(data.DTYPES)).astype(data.DTYPES)
-    return rows.sort_values(["date", "time"], na_position="first", ignore_index=True)
+    return rows.sort_values(
+        ["date", "time"], ascending=False, na_position="last", ignore_index=True
+    )
 
 
 def omron_export(rows: pd.DataFrame) -> pd.DataFrame:

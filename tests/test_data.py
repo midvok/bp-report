@@ -280,7 +280,7 @@ def test_merge_counts_overlap_once() -> None:
     merged, added = data.merge(master_rows([A, B]), master_rows([B, C]))
 
     assert added == 1
-    assert merged["time"].tolist() == ["07:05", "19:30", "08:00"]
+    assert merged["time"].tolist() == ["08:00", "19:30", "07:05"]
 
 
 @pytest.mark.parametrize(
@@ -318,7 +318,7 @@ def test_merge_readings_without_time() -> None:
     merged, added = data.merge(master_rows([A, untimed]), master_rows([untimed]))
 
     assert added == 0
-    assert merged["time"].isna().tolist() == [True, False]  # Untimed sorts first
+    assert merged["time"].isna().tolist() == [False, True]  # Untimed ends its day
 
 
 #------------------------------------------------------------------------------

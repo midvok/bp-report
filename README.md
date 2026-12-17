@@ -91,7 +91,7 @@ The normalized readings are then merged into `bp.csv`:
 
 ### Master table
 
-`data/bp.csv` holds one row per reading, sorted by date and time: date, time, SYS, DIA, pulse, source, device and the quality flags `ihb`, `movement` and `cuff_error`. See [Data format](docs/data-format.md#master-table) for all columns and value formats.
+`data/bp.csv` holds one row per reading, newest first: date, time, SYS, DIA, pulse, source, device and the quality flags `ihb`, `movement` and `cuff_error`. See [Data format](docs/data-format.md#master-table) for all columns and value formats.
 
 ## Usage
 
