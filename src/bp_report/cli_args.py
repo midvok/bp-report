@@ -1,9 +1,8 @@
 """
 Command-line options and help texts of bp.
 
-Builds the argparse parser that `bp -h` and `bp COMMAND -h` show, with the
-validators for dates, times, years, counts and readings. Running the commands
-is up to cli.py.
+Builds the argparse parser that `bp -h` and `bp COMMAND -h` show.
+Running the commands is up to cli.py.
 """
 
 import argparse
@@ -19,6 +18,9 @@ from bp_report import data
 
 # Day and month without a year, e.g. "13/12", "13.12." or "13-12"
 DAY_MONTH = re.compile(r"(\d{1,2})[./-](\d{1,2})\.?")
+
+REPORT_DAYS = 90  # Default period of `bp report`, like the dashboard's longest
+DEMO_HELP = "Use the demo data folder instead of BP_HOME"
 
 
 #------------------------------------------------------------------------------
@@ -74,6 +76,14 @@ def hh_mm(text: str) -> str:
         ) from None
 
 
+def existing_file(text: str) -> Path:
+    """Validate the path of an existing file."""
+    path = Path(text).expanduser()
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"file not found: '{text}'")
+    return path
+
+
 #------------------------------------------------------------------------------
 # - List the commands directly under "commands:", without the COMMAND line
 #   that argparse prints for the subparsers action itself.
@@ -102,6 +112,34 @@ class Parser(argparse.ArgumentParser):
 
 
 #------------------------------------------------------------------------------
+# - Shared by stats and report, so both take the same period options.
+# - `--from` and `--last` both set the first day, so only one is allowed.
+# - No argparse default for `--last`: argparse can't tell a default from the
+#   same value typed, so it would miss a clash with `--from`.
+#------------------------------------------------------------------------------
+def add_period(
+    parser: argparse.ArgumentParser, from_default: str | None, last_help: str
+) -> None:
+    """Add the period options --from, -n/--last and --to to a command."""
+    from_help = "First day, e.g. 2026-06-15 or 15/6"
+    if from_default:
+        from_help += f" (default: {from_default})"
+
+    period = parser.add_argument_group("period")
+    start = period.add_mutually_exclusive_group()
+    start.add_argument(
+        "--from", dest="start", type=loose_date, metavar="DATE", help=from_help
+    )
+    start.add_argument(
+        "-n", "--last", dest="last_n", type=positive_int, metavar="N", help=last_help
+    )
+    period.add_argument(
+        "--to", dest="end", type=loose_date, metavar="DATE",
+        help="Last day (default: last reading)"
+    )
+
+
+#------------------------------------------------------------------------------
 # - Help texts here are what `bp -h` and `bp COMMAND -h` show; the module
 #   docstring only gives an overview.
 # - Descriptions and epilogs are printed as written, so wrap them by hand.
@@ -109,52 +147,61 @@ class Parser(argparse.ArgumentParser):
 #------------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
     """Return the parser for the bp command line."""
+    #--------------------------------------------------------------------------
+    # bp --help
+    #--------------------------------------------------------------------------
     parser = Parser(
         prog="bp",
         description=dedent(
             """\
-            Blood pressure report generator: merge readings from CSV or XLSX files,
-            print statistics and create PDF reports for a period or the long term."""
+            Blood pressure report generator: merge readings from CSV or XLSX
+            files, show statistics in the terminal and create PDF reports."""
         ),
         epilog=dedent(
             """\
-            Run `bp COMMAND -h` for detailed help on a command.
-            Paths are relative to the data folder set by `BP_HOME` (see `.env.example`).
-            Try `bp --demo stats` to see bp on synthetic data."""
+            Run `bp COMMAND -h` for help on a command.
+            Data is read from and saved to the folder set by `BP_HOME` (see `.env.example`).
+            Hint: try `bp --demo stats` to see bp with synthetic data."""
         ),
     )
     parser.add_argument(
         "-V", "--version", action="version", version=f"%(prog)s {version('bp-report')}",
         help="Show the version"
     )
-    parser.add_argument(
-        "--demo", action="store_true",
-        help="Use the demo data folder instead of BP_HOME"
-    )
+    parser.add_argument("--demo", action="store_true", help=DEMO_HELP)
+
+    # No required=True: argparse would print a bare error, main() prints the help
     commands = parser.add_subparsers(
-        title="commands", dest="command", metavar="COMMAND", required=True
+        title="commands", dest="command", metavar="COMMAND"
     )
 
+    #--------------------------------------------------------------------------
     # bp import [FILE ...] [--source NAME]
+    #--------------------------------------------------------------------------
     p = commands.add_parser(
         "import",
-        help="Merge import files into the master table `bp.csv`",
+        help="Merge CSV or XLSX files, e.g. Omron exports, into `bp.csv`",
         description=dedent(
             """\
-            Merge Omron CSV/XLSX exports into `bp.csv`. Without FILE, import every
-            file in `data/inbox/`. Imported files are moved to `data/imported/`
-            under a date-sortable name; files already there stay as they are."""
+            Merge readings from CSV or XLSX files, such as Omron exports, into the
+            master table `bp.csv`.
+
+            Imported files are moved to `data/imported/` and renamed by date range
+            and source. Readings already in `bp.csv` are not added again.
+
+            Without FILE, import every CSV and XLSX file in `data/inbox/`."""
         ),
         epilog=dedent(
             """\
             examples:
               bp import
+              bp import ~/Downloads/*OMRON*.xlsx
               bp import --source wrist wrist-monitor.csv"""
         ),
     )
     p.add_argument(
-        "files", nargs="*", type=Path, metavar="FILE",
-        help="Export file to import (default: all files in the inbox)"
+        "files", nargs="*", type=existing_file, metavar="FILE",
+        help="CSV or XLSX file to import (default: all files in `data/inbox/`)"
     )
     p.add_argument(
         "--source",
@@ -165,15 +212,21 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    #--------------------------------------------------------------------------
     # bp add SYS/DIA [PULSE] [--date DATE] [--time HH:MM]
+    #--------------------------------------------------------------------------
     p = commands.add_parser(
         "add",
-        help="Add one reading to the master table `bp.csv`",
+        help="Add one reading by hand",
         description=dedent(
             """\
-            Add one reading to `bp.csv` with the source `manual`. Without options,
-            it is dated now. With `--date` but no `--time`, its time is unknown.
-            It is checked like an import, so implausible readings are refused."""
+            Add one reading, e.g. from a device without an export. It goes into
+            `bp.csv` and into `data/imported/manual.csv`, so a rebuild of `bp.csv`
+            from `data/imported/` keeps it. Its source is `manual`.
+
+            Without `--date` or `--time`, the reading is dated now; with `--date`
+            alone, its time is unknown. Implausible or future readings are
+            refused, and a reading already in `bp.csv` is not added again."""
         ),
         epilog=dedent(
             """\
@@ -181,16 +234,16 @@ def build_parser() -> argparse.ArgumentParser:
               bp add 132/84
               bp add 132/84 72
               bp add 128/82 -t 07:30
-              bp add 128/82 -d 2026-12-15 -t 21:10"""
+              bp add 128/82 -d 15/12 -t 21:10"""
         ),
     )
     p.add_argument(
         "reading", type=sys_dia, metavar="SYS/DIA",
-        help="Systolic and diastolic pressure in mmHg, e.g. 132/84"
+        help="Systolic/diastolic pressure in mmHg, e.g. 132/84"
     )
     p.add_argument(
         "pulse", nargs="?", type=positive_int, metavar="PULSE",
-        help="Pulse in bpm (default: none)"
+        help="Pulse in bpm (optional)"
     )
     p.add_argument(
         "-d", "--date", dest="day", type=loose_date, metavar="DATE",
@@ -201,25 +254,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="Time of the reading, 24-hour (default: now, or unknown with `--date`)"
     )
 
-    # bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y]
+    #--------------------------------------------------------------------------
+    # bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y] [--csv | --xlsx]
+    #--------------------------------------------------------------------------
     p = commands.add_parser(
         "stats",
-        help="Print statistics in the terminal",
+        help="Show statistics in terminal, or export them to CSV or XLSX",
         description=dedent(
             """\
-            Print statistics in the terminal.
+            Show statistics in the terminal.
 
-            Without options, print the dashboard:
+            Without options, show the dashboard:
               - overview: date range, readings, sources and flags
               - averages per year and for the last four quarters
               - averages for the last 90, 30 and 7 days
 
-            With a period or a view option, print one row per day, month, quarter
-            or year, and a summary of the whole period.
+            With a period or a view, show one row per day, month, quarter or
+            year, followed by a summary of the whole period.
 
-            With `--csv` or `--xlsx`, write that table without the summary to
-            `reports/BP_stats_<view>_<first day>_to_<last day>.csv` or `.xlsx`
-            and print its path."""
+            `--csv` and `--xlsx` write that table, without the summary, to
+            `reports/BP_stats_<view>_<first day>_to_<last day>.csv` or `.xlsx`.
+            They need a period or a view: the dashboard is not a single table."""
         ),
         epilog=dedent(
             """\
@@ -232,20 +287,9 @@ def build_parser() -> argparse.ArgumentParser:
               bp stats -M -n 12 --xlsx"""
         ),
     )
-
-    period = p.add_argument_group("period")
-    start = period.add_mutually_exclusive_group()
-    start.add_argument(
-        "--from", dest="start", type=loose_date, metavar="DATE",
-        help="First day, YYYY-MM-DD (default: first reading)"
-    )
-    start.add_argument(
-        "-n", "--last", dest="last_n", type=positive_int, metavar="N",
-        help="Last N days, months etc. of the view, up to `--to`"
-    )
-    period.add_argument(
-        "--to", dest="end", type=loose_date, metavar="DATE",
-        help="Last day, YYYY-MM-DD (default: last reading)"
+    add_period(
+        p, from_default="first reading",
+        last_help="Last N days, months, quarters or years, matching the view"
     )
 
     # One view at a time, stored as its pandas period alias ("D" for days)
@@ -271,48 +315,46 @@ def build_parser() -> argparse.ArgumentParser:
     export = p.add_argument_group("export").add_mutually_exclusive_group()
     export.add_argument(
         "--csv", dest="fmt", action="store_const", const="csv",
-        help="Write the table to a CSV file in `reports/` instead"
+        help="Write the table to a CSV file in `reports/`"
     )
     export.add_argument(
         "--xlsx", dest="fmt", action="store_const", const="xlsx",
-        help="Write the table to an XLSX file in `reports/` instead"
+        help="Write the table to an XLSX file in `reports/`"
     )
 
-    # bp report [--from DATE] [--to DATE]
+    #--------------------------------------------------------------------------
+    # bp report [--from DATE | -n N] [--to DATE]
+    #--------------------------------------------------------------------------
     p = commands.add_parser(
         "report",
-        help="Generate the PDF report for a period",
+        help=f"Create a PDF report for a period (default: last {REPORT_DAYS} days)",
         description=dedent(
-            """\
-            Generate the PDF report with charts and a daily table in
-            `reports/BP_report_<first day>_to_<last day>.pdf`."""
+            f"""\
+            Create a PDF report with charts and a table of daily averages, saved as
+            `reports/BP_report_<first day>_to_<last day>.pdf`. Without options, it
+            covers the last {REPORT_DAYS} days up to the last reading."""
         ),
         epilog=dedent(
             """\
             examples:
               bp report
+              bp report -n 30
               bp report --from 2026-06-01"""
         ),
     )
+    add_period(p, from_default=None, last_help=f"Last N days (default: {REPORT_DAYS})")
 
-    period = p.add_argument_group("period")
-    period.add_argument(
-        "--from", dest="start", type=loose_date, metavar="DATE",
-        help="First day, YYYY-MM-DD (default: 90 days before `--to`)"
-    )
-    period.add_argument(
-        "--to", dest="end", type=loose_date, metavar="DATE",
-        help="Last day, YYYY-MM-DD (default: last reading)"
-    )
-
+    #--------------------------------------------------------------------------
     # bp trend [--from YEAR] [--to YEAR]
+    #--------------------------------------------------------------------------
     p = commands.add_parser(
         "trend",
-        help="Generate the long-term PDF trend report",
+        help="Create a PDF report of the long-term trend",
         description=dedent(
             """\
-            Generate the one-page long-term trend report in
-            `reports/BP_trend_<first year>_to_<last year>.pdf`."""
+            Create a one-page PDF of the long-term trend with quarterly averages and
+            a yearly table, saved as `reports/BP_trend_<first year>_to_<last year>.pdf`.
+            Without options, it covers all years with readings."""
         ),
         epilog=dedent(
             """\
@@ -325,27 +367,28 @@ def build_parser() -> argparse.ArgumentParser:
     period = p.add_argument_group("period")
     period.add_argument(
         "--from", dest="first", type=year, metavar="YEAR",
-        help="First year (default: first reading)"
+        help="First year (default: year of the first reading)"
     )
     period.add_argument(
         "--to", dest="last", type=year, metavar="YEAR",
-        help="Last year (default: last reading)"
+        help="Last year (default: year of the last reading)"
     )
 
+    #--------------------------------------------------------------------------
     # bp demo
+    #--------------------------------------------------------------------------
     commands.add_parser(
         "demo",
-        help="Rebuild the demo data folder with synthetic readings",
+        help="Reset the demo data folder with fresh synthetic readings",
         description=dedent(
             """\
-            Rebuild the demo data folder in the user cache with eight years of
-            synthetic readings up to yesterday: older ones in `data/bp.csv`, the
-            latest months as CSV and XLSX exports in `data/inbox/`, and a demo
-            `profile.toml`. It never reads `BP_HOME`, so real data is never
-            touched.
+            Reset the demo data folder: eight years of synthetic readings up to
+            yesterday, partly in `data/bp.csv` and partly as CSV and XLSX exports
+            in `data/inbox/`, plus a demo `profile.toml`. The folder is in the
+            user cache, so real data in `BP_HOME` is never touched.
 
-            Run any command with `bp --demo` to use this folder; it is built on
-            first use. Run `bp demo` again to start over or to move the
+            Add `--demo` to any command to use this folder; it is created on
+            first use. Run `bp demo` again to start over or to bring the
             readings up to yesterday."""
         ),
         epilog=dedent(
@@ -353,8 +396,15 @@ def build_parser() -> argparse.ArgumentParser:
             examples:
               bp demo
               bp --demo import
-              bp --demo stats"""
+              bp stats --demo"""
         ),
     )
+
+    # Accept --demo after the command too; SUPPRESS keeps one given before it
+    for name, sub in commands.choices.items():
+        if name != "demo":
+            sub.add_argument(
+                "--demo", action="store_true", default=argparse.SUPPRESS, help=DEMO_HELP
+            )
 
     return parser

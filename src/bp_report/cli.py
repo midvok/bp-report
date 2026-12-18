@@ -1,15 +1,15 @@
 """
 bp - Blood pressure report generator.
 
-Merge readings from CSV or XLSX files, print statistics and create PDF
-reports for a period or the long term.
+Merge readings from CSV or XLSX files, show statistics in the terminal
+and create PDF reports.
 
 Usage:
     bp [-h] [-V] [--demo] COMMAND ...
     bp import [--source NAME] [FILE ...]
     bp add SYS/DIA [PULSE] [-d DATE] [-t HH:MM]
     bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y] [--csv | --xlsx]
-    bp report [--from DATE] [--to DATE]
+    bp report [--from DATE | --last N] [--to DATE]
     bp trend [--from YEAR] [--to YEAR]
     bp demo
 
@@ -19,38 +19,41 @@ Options:
     --demo         Use the demo data folder instead of BP_HOME
 
 Commands:
-    import  Merge import files into the master table `bp.csv`
-    add     Add one reading to the master table `bp.csv`
-    stats   Print statistics in the terminal
-    report  Generate the PDF report for a period
-    trend   Generate the long-term PDF trend report
-    demo    Rebuild the demo data folder with synthetic readings
+    import  Merge CSV or XLSX files, e.g. Omron exports, into `bp.csv`
+    add     Add one reading by hand
+    stats   Show statistics in terminal, or export them to CSV or XLSX
+    report  Create a PDF report for a period (default: last 90 days)
+    trend   Create a PDF report of the long-term trend
+    demo    Reset the demo data folder with fresh synthetic readings
 
 Examples:
     bp import
     bp stats -M --last 12
-    bp report --from 2026-06-01
+    bp report -n 30
     bp trend --from 2023
-    bp --demo stats
+    bp stats --demo
 
-Run `bp COMMAND -h` for detailed help on a command.
-Paths are relative to the data folder set by `BP_HOME` (see `.env.example`).
+Run `bp COMMAND -h` for help on a command.
+Data is read from and saved to the folder set by `BP_HOME` (see `.env.example`).
 The file formats are specified in `docs/data-format.md`.
 """
 
 import shutil
 import sys
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
 from bp_report import console, data, demo, export, report, stats, trend
 from bp_report import messages as msg
-from bp_report.cli_args import build_parser
+from bp_report.cli_args import REPORT_DAYS, build_parser
 from bp_report.datadir import DataDir, DataDirError
 
 
+#------------------------------------------------------------------------------
+# HELPERS
+#------------------------------------------------------------------------------
 def open_data_dir(must_exist: bool = True) -> DataDir:
     """Return the data folder from BP_HOME, or exit with an error."""
     try:
@@ -78,6 +81,8 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
     return folder
 
 
+#------------------------------------------------------------------------------
+# CMD IMPORT
 #------------------------------------------------------------------------------
 # - All files are loaded and merged before anything is written or moved, so a
 #   crash aborts the run without changing bp.csv or the inbox.
@@ -141,6 +146,8 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
 
 
 #------------------------------------------------------------------------------
+# CMD ADD
+#------------------------------------------------------------------------------
 # - The reading goes through normalize() and merge() like an import, so the
 #   plausibility check and the duplicate rules are the same.
 # - Without a date, the reading is dated now; a date alone leaves the time
@@ -197,21 +204,8 @@ def cmd_add(
     print(f"bp.csv: {len(master)} readings")
 
 
-def load_readings(folder: DataDir) -> pd.DataFrame:
-    """Read bp.csv, or exit with a hint if there is nothing to summarize."""
-    master = data.read_master(folder.master)
-    if master.empty:
-        msg.die(f"No readings in {folder.master}; run `bp import` first.")
-
-    return master
-
-
-def last_start(end: str, freq: str, count: int) -> str:
-    """Return the first day of the last count periods (D, M, Q or Y) up to end."""
-    first = pd.Period(end, freq) - (count - 1)
-    return first.start_time.date().isoformat()
-
-
+#------------------------------------------------------------------------------
+# CMD STATS
 #------------------------------------------------------------------------------
 # - With --last, the start is counted back in calendar units of the view, so
 #   days without readings give fewer rows, and the current period may be
@@ -240,6 +234,7 @@ def cmd_stats(
         end = end or str(master["date"].max())
         start = last_start(end, freq or "D", last_n)
 
+    check_period(start, end)
     daily = stats.daily_means(master, start, end)
     if daily.empty:
         msg.die("No readings in this period.")
@@ -252,11 +247,38 @@ def cmd_stats(
         console.OUT.print(console.daily_view(daily))
 
 
-def cmd_report(folder: DataDir, start: str | None, end: str | None) -> None:
+def check_period(start: str | None, end: str | None) -> None:
+    """Exit with an error if the period starts after it ends."""
+    if start and end and start > end:
+        msg.die(f"`--from {start}` is after the end of the period, {end}.")
+
+
+def load_readings(folder: DataDir) -> pd.DataFrame:
+    """Read bp.csv, or exit with a hint if there is nothing to summarize."""
+    master = data.read_master(folder.master)
+    if master.empty:
+        msg.die(f"No readings in {folder.master}; run `bp import` first.")
+
+    return master
+
+
+def last_start(end: str, freq: str, count: int) -> str:
+    """Return the first day of the last count periods (D, M, Q or Y) up to end."""
+    first = pd.Period(end, freq) - (count - 1)
+    return first.start_time.date().isoformat()
+
+
+#------------------------------------------------------------------------------
+# CMD REPORT
+#------------------------------------------------------------------------------
+def cmd_report(
+    folder: DataDir, start: str | None, end: str | None, last_n: int | None
+) -> None:
     """Write the PDF report and print its path."""
     master = load_readings(folder)
     end = end or str(master["date"].max())
-    start = start or (date.fromisoformat(end) - timedelta(days=90)).isoformat()
+    start = start or last_start(end, "D", last_n or REPORT_DAYS)
+    check_period(start, end)
 
     try:
         print(report.build(master, start, end, folder))
@@ -264,6 +286,9 @@ def cmd_report(folder: DataDir, start: str | None, end: str | None) -> None:
         msg.die(str(err))
 
 
+#------------------------------------------------------------------------------
+# CMD TREND
+#------------------------------------------------------------------------------
 def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
     """Write the long-term trend report and print its path."""
     try:
@@ -293,13 +318,19 @@ def warn_inbox(folder: DataDir, import_cmd: str) -> None:
 #------------------------------------------------------------------------------
 # - Help, version and argument errors exit inside parse_args(), before the
 #   data folder is looked up, so they work without BP_HOME.
-# - The --demo option goes before the command, like -V.
+# - The --demo option works before or after the command.
 # - The data folder is found once here and handed to the command, so no
 #   module keeps it as global state.
 #------------------------------------------------------------------------------
 def main() -> None:
     """Parse the command line and run the chosen command."""
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+
+    # Without a command, show the full help rather than a bare usage error
+    if args.command is None:
+        parser.print_help()
+        sys.exit(2)
 
     # Demo data never needs BP_HOME; `bp demo` rebuilds it at once
     use_demo = args.demo or args.command == "demo"
@@ -321,7 +352,7 @@ def main() -> None:
         case "stats":
             cmd_stats(folder, args.start, args.end, args.freq, args.last_n, args.fmt)
         case "report":
-            cmd_report(folder, args.start, args.end)
+            cmd_report(folder, args.start, args.end, args.last_n)
         case "trend":
             cmd_trend(folder, args.first, args.last)
 

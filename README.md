@@ -1,4 +1,4 @@
-# BP Report - Omron Blood Pressure Reports
+# BP — Blood pressure report generator
 
 > [!warning]
 > This project is still a **_work in progress_**.

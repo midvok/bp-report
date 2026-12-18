@@ -114,6 +114,13 @@ def test_rebuild_keeps_source_label(tmp_path: Path) -> None:
     assert master["source"].tolist() == ["wrist"]
 
 
+def test_import_missing_file(tmp_path: Path) -> None:
+    result = bp(tmp_path, "import", str(tmp_path / "missing.csv"))
+
+    assert result.returncode == 2
+    assert "file not found" in result.stderr
+
+
 def test_inbox_warning(tmp_path: Path) -> None:
     demo.create(tmp_path)
     inbox = (tmp_path / "data" / "inbox").resolve()
@@ -220,6 +227,13 @@ def test_demo_command_rebuilds(tmp_path: Path) -> None:
         old_report.write_text("old report")
 
 
+def test_demo_flag_after_command(tmp_path: Path) -> None:
+    result = bp("", "stats", "--demo", XDG_CACHE_HOME=str(tmp_path))
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "bp-report" / "demo" / "data" / "bp.csv").is_file()
+
+
 def test_demo_flag(tmp_path: Path) -> None:
     first = bp("", "--demo", "stats", XDG_CACHE_HOME=str(tmp_path))
     again = bp("", "--demo", "stats", XDG_CACHE_HOME=str(tmp_path))
@@ -276,14 +290,24 @@ def test_stats_export_needs_view(home: Path) -> None:
     assert "needs a period or a view" in result.stderr
 
 
-@pytest.mark.parametrize("command", ["report", "trend"])
-def test_pdf_commands(home: Path, command: str) -> None:
-    result = bp(home, command)
+@pytest.mark.parametrize(
+    "args", [["report"], ["report", "-n", "30"], ["trend"]], ids=" ".join
+)
+def test_pdf_commands(home: Path, args: list[str]) -> None:
+    result = bp(home, *args)
 
     assert result.returncode == 0, result.stderr
     pdf = Path(result.stdout.strip())
     assert pdf.parent == home / "reports"
     assert pdf.read_bytes().startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("command", ["stats", "report"])
+def test_period_starts_after_end(home: Path, command: str) -> None:
+    result = bp(home, command, "--from", "2026-06-10", "--to", "2026-06-01")
+
+    assert result.returncode == 1
+    assert "is after the end of the period" in result.stderr
 
 
 def test_stats_without_readings(tmp_path: Path) -> None:
@@ -308,6 +332,13 @@ def test_commands_without_data_dir(command: str) -> None:
 
     assert result.returncode == 1
     assert result.stderr == "ERROR: BP_HOME not set (see .env.example)\n"
+
+
+def test_no_command_shows_help() -> None:
+    result = bp("")
+
+    assert result.returncode == 2
+    assert "commands:" in result.stdout
 
 
 def test_missing_data_dir(tmp_path: Path) -> None:
