@@ -11,6 +11,7 @@ This document specifies the files **bp** reads and writes: the **import table** 
 | :----- | :--------------------------- | :----------------- | :------------------------------------------ |
 | Import | `data/inbox/*.csv`, `*.xlsx` | Device app or user | New readings to merge into the master table |
 | Master | `data/bp.csv`                | `bp import`        | All readings, one row each                  |
+| Manual | `data/imported/manual.csv`   | `bp add`           | Readings added by hand, kept for rebuilds   |
 | Events | `data/events.csv`            | User, by hand      | Medication changes, doctor visits and notes |
 
 All locations are relative to the **data folder**, not to the repository. Its path is set as `BP_HOME` in `.env` in the repository root, and a `BP_HOME` environment variable overrides it (see [Code and data folders](../README.md#code-and-data-folders)).
@@ -118,6 +119,14 @@ Device names are stored as the import gives them, except for known aliases. The 
 - **Key**: a reading is identified by **date, time, SYS and DIA**, so overlapping imports are counted once. A reading without a time never matches a copy that has one, and identical readings on the same day without a time count as one.
 - **Pulse wins**: when a reading appears twice, the copy with a pulse value is kept (Omron exports beat legacy rows).
 - **Newest wins**: if both copies have a pulse, the newly imported copy is kept, so re-importing an export updates the device and flags of existing rows.
+- **Imported wins**: a manual reading on the same day with the same SYS and DIA, within 60 minutes or with either time unknown, is replaced by the imported copy. If both have a pulse, it must match too. This catches a reading typed from the device screen before its export arrived, whatever the import order.
+
+## Manual journal
+
+`bp add` writes each reading to `bp.csv` and to `data/imported/manual.csv`, a table in the master format. Its `source` column is `manual`, so it is a valid import table: rebuilding `bp.csv` from `data/imported/` restores the manual readings.
+
+- **Never pruned**: readings replaced by an imported copy stay in the journal; the merge drops them again on every rebuild.
+- **Hand fixes**: fix a mistyped reading in `manual.csv` as well as in `bp.csv`, or a rebuild brings it back.
 
 ## Events table
 

@@ -45,6 +45,8 @@ BP-Reports/
 ├── data/
 │   ├── inbox/        # Drop new exports and import files here
 │   ├── imported/     # Imported files, named <first date>_to_<last date>_<source>
+│   │   └── manual.csv  # Readings added with `bp add`
+│   ├── backups/      # Daily copies of bp.csv
 │   └── bp.csv        # Master table with all readings
 ├── reports/          # Generated PDF reports
 ├── excel/            # Old Excel workflow (legacy workbook, old exports)
@@ -83,11 +85,12 @@ The normalized readings are then merged into `bp.csv`:
 - **Duplicates**: a reading is identified by **date, time, SYS and DIA**, so overlapping exports are counted only once.
 - **Pulse wins**: when a reading appears twice, the copy with a pulse value is kept (Omron exports beat legacy rows).
 - **Newest wins**: if both copies have a pulse, the newly imported copy is kept, so re-importing an export updates the device and flags of existing rows.
+- **Imported wins**: a manual reading on the same day with the same SYS and DIA, within 60 minutes or without a time, is replaced by the imported copy. The import lists the replaced readings.
 - **All or nothing**: all files are loaded and merged in memory before anything is written. `bp.csv` is replaced atomically, so a crash **_never leaves a half-written file_** or a half-empty inbox.
 - **Archiving**: after a successful import, inbox files are moved to `data/imported/` and renamed after their first and last reading date and their source (e.g. `2026-06-09_to_2026-12-05_omron.csv`).
 
 > [!tip]
-> **bp** does not back up `bp.csv`. Copy it before larger imports (e.g. `bp_backup_2026-12-07.csv`).
+> Before each change, **bp** copies `bp.csv` to `data/backups/bp.bak-<date>.csv`, once a day, and keeps the last 30 copies. Each copy holds the state before the day's first change, so a diff against `bp.csv` shows everything changed since.
 
 ### Master table
 
@@ -139,13 +142,18 @@ Merges Omron exports and other import files into `bp.csv` (see [Importing Omron 
 Prints the number of readings and new readings per file, the implausible readings it skipped, and the new total in `bp.csv`.
 
 > [!tip]
-> `data/imported/` holds every imported file, including the old workbook readings, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
+> `data/imported/` holds every file imported from the inbox and the readings added with `bp add`, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
+
+> [!warning]
+> A rebuild **_loses every reading that is not in `data/imported/`_**: hand edits to `bp.csv`, readings imported with `bp import FILE` (those files are not archived) and the labels of files imported with `--source` (they come back as `legacy`). Compare the new `bp.csv` with the one you moved away before deleting it.
 
 ---
 
 ### `bp add SYS/DIA [PULSE]`
 
-Adds one reading to `bp.csv`, e.g. from a device without an export. The reading gets the source `manual` and is checked like an import, so implausible values are refused and a reading already in `bp.csv` is not added twice.
+Adds one reading to `bp.csv`, e.g. from a device without an export. The reading gets the source `manual` and is checked like an import, so implausible values are refused and a reading already in `bp.csv` is not added twice. A reading that an import already covers is refused too (see [Merging](#merging)).
+
+Each reading is also kept in `data/imported/manual.csv`, so rebuilding `bp.csv` from `data/imported/` restores it. **_Fix typos in manual readings there as well as in `bp.csv`_**, or a rebuild brings them back.
 
 - **Without options**: dates the reading now.
 - `-d, --date DATE`: Day of the reading, in any [import date format](docs/data-format.md#values) such as `2026-12-13` or `13.12.2026`; a day and month without a year (`13.12.` or `13/12`) are in the current year. Without `--time`, its time is **_unknown_**.

@@ -63,6 +63,16 @@ class DataDir:
         return self.root / "data" / "imported"
 
     @property
+    def manual(self) -> Path:
+        """Journal of readings added with `bp add`, kept for rebuilds."""
+        return self.imported / "manual.csv"
+
+    @property
+    def backups(self) -> Path:
+        """Daily copies of bp.csv."""
+        return self.root / "data" / "backups"
+
+    @property
     def reports(self) -> Path:
         """Output folder of the PDF reports."""
         return self.root / "reports"

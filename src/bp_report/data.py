@@ -7,6 +7,7 @@ format and the merge rules are specified in docs/data-format.md.
 
 import re
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -72,6 +73,12 @@ DEVICE_ALIASES = {"Complete": "OMRON Complete"}
 
 # Plausible ranges; values outside are almost always typos
 LIMITS = {"sys": (60, 300), "dia": (30, 200), "pulse": (30, 250)}
+
+# Minutes a manual reading may differ from an imported copy of it
+MATCH_MINUTES = 60
+
+# Daily backups of bp.csv to keep
+BACKUP_KEEP = 30
 
 
 def header_key(col: object) -> str:
@@ -309,6 +316,58 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         ["date", "time"], ascending=False, na_position="last", ignore_index=True
     )
     return merged, len(merged) - len(master)
+
+
+#------------------------------------------------------------------------------
+# - A manual reading duplicates an imported one on the same day with the same
+#   SYS and DIA, within MATCH_MINUTES or with either time unknown.
+# - If both have a pulse, it must match too.
+# - The imported copy always wins, so the result doesn't depend on file order.
+#------------------------------------------------------------------------------
+def drop_manual_duplicates(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """
+    Drop manual readings that an imported reading already covers.
+
+    Args:
+        df: Merged master table.
+    Returns:
+        A tuple of (table without the duplicates, dropped manual readings).
+    """
+    is_manual = df["source"].fillna("").eq("manual")
+    manual = df[is_manual].reset_index()
+    imported = df[~is_manual]
+
+    # Pair each manual reading with imported ones of the same day and values
+    pairs = manual.merge(imported, on=["date", "sys", "dia"], suffixes=("", "_imp"))
+
+    gap = (
+        pd.to_datetime(pairs["time"], format="%H:%M") -
+        pd.to_datetime(pairs["time_imp"], format="%H:%M")
+    ).abs().dt.total_seconds() / 60
+    close = gap.isna() | gap.le(MATCH_MINUTES)
+    same_pulse = (pairs["pulse"] == pairs["pulse_imp"]).fillna(True)
+
+    dup = pairs.loc[close & same_pulse, "index"].unique()
+    return df.drop(index=dup), df.loc[dup]
+
+
+#------------------------------------------------------------------------------
+# - Keep one copy per day: the state before the day's first change, so a diff
+#   against bp.csv shows everything changed since.
+# - Copy the bytes, so even a broken bp.csv is backed up as it is.
+#------------------------------------------------------------------------------
+def backup_master(path: Path, folder: Path) -> None:
+    """Copy bp.csv to the backups folder, once a day, and prune old copies."""
+    if not path.exists():
+        return
+
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"bp.bak-{date.today().isoformat()}.csv"
+    if not target.exists():
+        shutil.copy2(path, target)
+
+    for old in sorted(folder.glob("bp.bak-*.csv"))[:-BACKUP_KEEP]:
+        old.unlink()
 
 
 def archive(path: Path, readings: pd.DataFrame, folder: Path) -> Path:

@@ -322,6 +322,76 @@ def test_merge_readings_without_time() -> None:
 
 
 #------------------------------------------------------------------------------
+# drop_manual_duplicates
+#------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("manual", "dropped"),
+    [
+        ({"time": "07:30"}, True),  # Typed a few minutes later
+        ({"time": None}, True),  # Typed with a date only
+        ({"time": "07:30", "pulse": 72}, True),  # Same pulse
+        ({"time": "09:00"}, False),  # Too far apart
+        ({"time": "07:30", "pulse": 90}, False),  # Other pulse
+        ({"time": "07:30", "dia": 84}, False),  # Other value
+    ],
+    ids=["near", "untimed", "pulse", "far", "other-pulse", "other-value"],
+)
+def test_drop_manual_duplicates(manual: dict[str, object], dropped: bool) -> None:
+    omron = A | {"pulse": 72, "source": "omron"}
+    master = master_rows([omron, A | {"source": "manual"} | manual])
+
+    kept, removed = data.drop_manual_duplicates(master)
+
+    assert len(removed) == dropped
+    assert kept["source"].tolist() == ["omron"] + ["manual"] * (not dropped)
+
+
+def test_drop_manual_duplicates_keeps_other_sources() -> None:
+    # Exact copies from two imports are merge()'s job, not this one's
+    master = master_rows([A | {"source": "omron"}, B | {"source": "legacy"}])
+
+    kept, removed = data.drop_manual_duplicates(master)
+
+    assert removed.empty
+    assert len(kept) == 2
+
+
+#------------------------------------------------------------------------------
+# backup_master
+#------------------------------------------------------------------------------
+def test_backup_master_once_a_day(tmp_path: Path) -> None:
+    master = tmp_path / "bp.csv"
+    backups = tmp_path / "backups"
+    today = backups / f"bp.bak-{date.today().isoformat()}.csv"
+
+    data.backup_master(master, backups)  # No bp.csv yet: nothing to copy
+    assert not backups.exists()
+
+    master.write_text("first")
+    data.backup_master(master, backups)
+    master.write_text("second")
+    data.backup_master(master, backups)
+
+    assert today.read_text() == "first"  # The state before the day's changes
+
+
+def test_backup_master_prunes_old_copies(tmp_path: Path) -> None:
+    master = tmp_path / "bp.csv"
+    master.write_text("readings")
+    backups = tmp_path / "backups"
+    backups.mkdir()
+
+    for day in range(1, data.BACKUP_KEEP + 3):
+        (backups / f"bp.bak-2020-01-{day:02d}.csv").touch()
+
+    data.backup_master(master, backups)
+
+    kept = sorted(p.name for p in backups.iterdir())
+    assert len(kept) == data.BACKUP_KEEP
+    assert kept[-1] == f"bp.bak-{date.today().isoformat()}.csv"
+
+
+#------------------------------------------------------------------------------
 # read_master and write_master
 #------------------------------------------------------------------------------
 def test_read_master_without_file(tmp_path: Path) -> None:

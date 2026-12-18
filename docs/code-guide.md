@@ -12,6 +12,9 @@ data/inbox/*.csv, *.xlsx
    │  bp import
    │    data.load_export()     read, normalize, split off implausible rows
    │    data.merge()           add to the master table, drop duplicates
+   │    data.drop_manual_duplicates()
+   │                           drop manual copies of imported readings
+   │    data.backup_master()   daily copy to data/backups/
    │    data.archive()         move the file to data/imported/
    ▼
 data/bp.csv

@@ -84,6 +84,8 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
 # - Files that don't match the import format are skipped with a warning and
 #   stay in the inbox.
 # - Implausible readings are listed on stderr; the rest of the file is merged.
+# - Manual readings that an imported reading covers are dropped and listed.
+# - bp.csv is backed up once a day before it changes.
 #------------------------------------------------------------------------------
 def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
     """Merge the given import files (or the inbox) into bp.csv."""
@@ -115,7 +117,14 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
             cols = ["date", "time", "sys", "dia", "pulse"]
             print(rejected[cols].to_string(index=False), file=sys.stderr)
 
-    # 2. Save, then archive the inbox files
+    # 2. Drop manual copies of imported readings, back up, then save
+    master, dropped = data.drop_manual_duplicates(master)
+    if not dropped.empty:
+        msg.warning(f"{len(dropped)} manual readings replaced by imported ones:")
+        cols = ["date", "time", "sys", "dia", "pulse"]
+        print(dropped[cols].to_string(index=False), file=sys.stderr)
+
+    data.backup_master(folder.master, folder.backups)
     data.write_master(master, folder.master)
     print(f"bp.csv: {len(master)} readings")
 
@@ -130,6 +139,8 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
 #   plausibility check and the duplicate rules are the same.
 # - Without a date, the reading is dated now; a date alone leaves the time
 #   unknown rather than inventing one.
+# - The reading is also logged in manual.csv among the imported files, so a
+#   rebuild of bp.csv from them keeps it.
 #------------------------------------------------------------------------------
 def cmd_add(
     folder: DataDir,
@@ -162,12 +173,18 @@ def cmd_add(
     if not rejected.empty:
         msg.die(f"Implausible reading {label}.")
 
-    # 2. Merge it, unless bp.csv already has it
+    # 2. Merge it, unless bp.csv already has it or an imported copy of it
     master, added = data.merge(data.read_master(folder.master), readings)
-    if not added:
+    master, dropped = data.drop_manual_duplicates(master)
+    if not added or not dropped.empty:
         msg.warning(f"{label} is already in bp.csv")
         return
 
+    # 3. Log it in manual.csv, back up bp.csv, then save
+    journal, _ = data.merge(data.read_master(folder.manual), readings)
+    data.write_master(journal, folder.manual)
+
+    data.backup_master(folder.master, folder.backups)
     data.write_master(master, folder.master)
     pulse_text = f" (pulse {pulse})" if pulse else ""
     msg.success(f"Added {sys_}/{dia}{pulse_text} on {when}")

@@ -123,6 +123,45 @@ def test_add_twice_adds_nothing(tmp_path: Path) -> None:
     assert len(data.read_master(tmp_path / "data" / "bp.csv")) == 1
 
 
+def test_add_logs_manual_journal(tmp_path: Path) -> None:
+    bp(tmp_path, "add", "132/84", "-d", "2026-12-15", "-t", "07:30")
+    (tmp_path / "data" / "bp.csv").unlink()
+
+    # Rebuild bp.csv from the imported files alone
+    journal = tmp_path / "data" / "imported" / "manual.csv"
+    result = bp(tmp_path, "import", str(journal))
+
+    assert result.returncode == 0, result.stderr
+    master = data.read_master(tmp_path / "data" / "bp.csv")
+    assert master[["sys", "dia", "source"]].values.tolist() == [[132, 84, "manual"]]
+
+
+def test_add_backs_up_master(tmp_path: Path) -> None:
+    bp(tmp_path, "add", "132/84", "-d", "2026-12-14")
+    bp(tmp_path, "add", "128/80", "-d", "2026-12-15")
+
+    backup = tmp_path / "data" / "backups" / f"bp.bak-{date.today().isoformat()}.csv"
+    assert len(data.read_master(backup)) == 1  # bp.csv before the second add
+
+
+def test_import_replaces_manual_copy(tmp_path: Path) -> None:
+    bp(tmp_path, "add", "132/84", "72", "-d", "2026-12-15", "-t", "07:32")
+
+    export = tmp_path / "export.csv"
+    export.write_text("Date,Time,SYS,DIA,Pulse\n2026-12-15,07:30,132,84,72\n")
+    result = bp(tmp_path, "import", str(export))
+
+    assert result.returncode == 0, result.stderr
+    assert "1 manual readings replaced" in result.stderr
+    master = data.read_master(tmp_path / "data" / "bp.csv")
+    assert master["time"].tolist() == ["07:30"]
+
+    # The journal keeps it, but a manual add of it is now refused
+    assert (tmp_path / "data" / "imported" / "manual.csv").exists()
+    result = bp(tmp_path, "add", "132/84", "72", "-d", "2026-12-15", "-t", "07:40")
+    assert "already in bp.csv" in result.stderr
+
+
 @pytest.mark.parametrize(
     "args",
     [["84/132"], ["132-84"], ["132/84", "-t", "25:00"], ["132/84", "-d", "2999-01-01"]],
