@@ -38,7 +38,7 @@ bp-report/
 
 ### Data folder
 
-Set the data folder path as `BP_HOME` in `.env` in the repository root (copy `.env.example`). A `BP_HOME` environment variable overrides `.env`. All paths below are relative to `BP_HOME`. The folder itself **_must exist_**; **bp** creates the subfolders on first use.
+Set the data folder path as `BP_HOME` (see `.env.example`). **bp** uses the first value it finds: a `BP_HOME` environment variable, `.env` in the repository root, or `.env` in the user config folder (see [Install without cloning](#install-without-cloning)). All paths below are relative to `BP_HOME`. The folder itself **_must exist_**; **bp** creates the subfolders on first use.
 
 ```
 BP-Reports/
@@ -265,5 +265,26 @@ uv tool install --editable .
 
 If `bp` isn't found afterwards, run `uv tool update-shell` and open a new terminal; it adds the folder with uv's tool commands to `PATH`.
 
-> [!warning]
-> **bp** reads `.env` from the repository folder, so a global install **_must be editable_**. A regular install cannot find `.env`; in that case, set `BP_HOME` in your shell profile instead.
+> [!note]
+> An editable install reads `.env` from the repository folder. A regular install (`uv tool install .`) can't find it and uses the config file or environment variable instead (see [Install without cloning](#install-without-cloning)).
+
+### Install without cloning
+
+To use **bp** without keeping a copy of the code, install it straight from GitHub as a **uv** tool:
+
+```bash
+uv tool install git+https://github.com/midvok/bp-report
+```
+
+Add `@<tag>` or `@<commit>` to the URL to install a specific version. Run `uv tool upgrade bp-report` to update. There's no repository folder in this case, so set `BP_HOME` in one of two ways:
+
+- **Config file**: create `.env` in the user config folder with the line `BP_HOME=~/Documents/Health/BP-Reports`. Forward slashes and `~` work on every OS.
+- **Environment variable**: set `BP_HOME` in your shell profile or user environment. After `setx` on Windows, open a new terminal.
+
+| OS      | Config file                                    | Environment variable                           |
+|---------|------------------------------------------------|------------------------------------------------|
+| Linux   | `~/.config/bp-report/.env`                     | `export BP_HOME=...` in `~/.bashrc`            |
+| macOS   | `~/Library/Application Support/bp-report/.env` | `export BP_HOME=...` in `~/.zshrc`             |
+| Windows | `%APPDATA%\bp-report\.env`                     | `setx BP_HOME "~\Documents\Health\BP-Reports"` |
+
+If `BP_HOME` is missing, **bp** prints the config file path in its error message.

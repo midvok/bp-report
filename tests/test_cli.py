@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 
 from bp_report import data, demo
+from bp_report.datadir import user_env_file
 
 
 #------------------------------------------------------------------------------
@@ -330,8 +331,12 @@ def test_help_without_data_dir(option: str) -> None:
 def test_commands_without_data_dir(command: str) -> None:
     result = bp("", command)
 
+    # Join lines: the console wraps the message at 80 characters
+    stderr = " ".join(result.stderr.split())
+    expected = f"ERROR: BP_HOME not set: export it or add it to {user_env_file()}"
+
     assert result.returncode == 1
-    assert result.stderr == "ERROR: BP_HOME not set (see .env.example)\n"
+    assert stderr == expected
 
 
 def test_no_command_shows_help() -> None:

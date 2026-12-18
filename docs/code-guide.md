@@ -47,8 +47,8 @@ reports/BP_trend_*.pdf         ← bp trend
 | **pandas**            | Reading CSV/XLSX, cleaning, merging, grouping and averaging | Tables with dates and missing values are its core strength; most steps are one line |
 | **matplotlib**        | Charts, tables and the PDF pages                            | Draws charts and tables on one page and writes multi-page PDFs on its own           |
 | **openpyxl**          | Reading `.xlsx` files                                       | The engine pandas uses for Excel files; never imported directly                     |
-| **python-dotenv**     | Loading `BP_HOME` from `.env`                               | Keeps the private data path out of the code                                         |
-| **platformdirs**      | Finding the user cache folder for the demo data             | Knows the cache folder of Linux, macOS and Windows                                  |
+| **python-dotenv**     | Loading `BP_HOME` from `.env` (repo root or user config)    | Keeps the private data path out of the code                                         |
+| **platformdirs**      | Finding the user config folder and the demo cache folder    | Knows the config and cache folders of Linux, macOS and Windows                      |
 | **tomllib** (stdlib)  | Reading `profile.toml`                                      | Built into Python, no extra dependency                                              |
 | **argparse** (stdlib) | Commands and options                                        | Built into Python and enough for four commands                                      |
 

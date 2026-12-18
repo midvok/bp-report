@@ -2,7 +2,7 @@
 Unit tests for finding the data folder in datadir.py.
 
 Each test sets BP_HOME with monkeypatch, which restores it afterwards. An
-empty value counts as unset and keeps the repo's .env from filling it in.
+empty value counts as unset and keeps the .env files from filling it in.
 """
 
 import sys
@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from bp_report import datadir
 from bp_report.datadir import ENV_VAR, DataDir, DataDirError
 
 
@@ -63,3 +64,17 @@ def test_from_env_missing_folder(
 
     # The demo creates the folder itself, so it may not exist yet
     assert DataDir.from_env(must_exist=False).root == missing
+
+
+def test_from_env_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{ENV_VAR}={data.as_posix()}\n")
+
+    # Hide the shell value and the repo .env, so only the config file counts
+    monkeypatch.delenv(ENV_VAR)
+    monkeypatch.setattr(datadir, "_REPO_ENV_FILE", tmp_path / "missing.env")
+    monkeypatch.setattr(datadir, "user_env_file", lambda: env_file)
+
+    assert DataDir.from_env() == DataDir(data)
