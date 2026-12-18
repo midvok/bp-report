@@ -142,8 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=dedent(
             """\
             Merge Omron CSV/XLSX exports into `bp.csv`. Without FILE, import every
-            file in `data/inbox/` and move it to `data/imported/` under a
-            date-sortable name. Given files are imported but left in place."""
+            file in `data/inbox/`. Imported files are moved to `data/imported/`
+            under a date-sortable name; files already there stay as they are."""
         ),
         epilog=dedent(
             """\

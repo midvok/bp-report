@@ -87,7 +87,7 @@ The normalized readings are then merged into `bp.csv`:
 - **Newest wins**: if both copies have a pulse, the newly imported copy is kept, so re-importing an export updates the device and flags of existing rows.
 - **Imported wins**: a manual reading on the same day with the same SYS and DIA, within 60 minutes or without a time, is replaced by the imported copy. The import lists the replaced readings.
 - **All or nothing**: all files are loaded and merged in memory before anything is written. `bp.csv` is replaced atomically, so a crash **_never leaves a half-written file_** or a half-empty inbox.
-- **Archiving**: after a successful import, inbox files are moved to `data/imported/` and renamed after their first and last reading date and their source (e.g. `2026-06-09_to_2026-12-05_omron.csv`).
+- **Archiving**: after a successful import, the imported files are moved to `data/imported/` and renamed after their first and last reading date and their source (e.g. `2026-06-09_to_2026-12-05_omron.csv`). Files already in `data/imported/` are left as they are.
 
 > [!tip]
 > Before each change, **bp** copies `bp.csv` to `data/backups/bp.bak-<date>.csv`, once a day, and keeps the last 30 copies. Each copy holds the state before the day's first change, so a diff against `bp.csv` shows everything changed since.
@@ -136,8 +136,8 @@ bp trend --from 2023
 Merges Omron exports and other import files into `bp.csv` (see [Importing Omron exports](#importing-omron-exports) and [Data format](docs/data-format.md)).
 
 - **Without `FILE`**: imports every `.csv` and `.xlsx` file in `data/inbox/` and moves them to `data/imported/`.
-- **With `FILE`**: imports the given files but **_leaves them in place_**.
-- `--source NAME`: set the source of the readings; a `source` column in the file still wins. Default: `omron` for OMRON devices, else `legacy`.
+- **With `FILE`**: imports the given files and moves them to `data/imported/` as well. Files already in `data/imported/` **_stay as they are_**, so a rebuild keeps their names and, without `--source`, takes the source from the file name.
+- `--source NAME`: set the source of the readings; a `source` column in the file still wins. Default: the label in the file name for files in `data/imported/`, else `omron` for OMRON devices and `legacy` for others.
 
 Prints the number of readings and new readings per file, the implausible readings it skipped, and the new total in `bp.csv`.
 
@@ -145,7 +145,7 @@ Prints the number of readings and new readings per file, the implausible reading
 > `data/imported/` holds every file imported from the inbox and the readings added with `bp add`, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
 
 > [!warning]
-> A rebuild **_loses every reading that is not in `data/imported/`_**: hand edits to `bp.csv`, readings imported with `bp import FILE` (those files are not archived) and the labels of files imported with `--source` (they come back as `legacy`). Compare the new `bp.csv` with the one you moved away before deleting it.
+> A rebuild **_loses every hand edit to `bp.csv`_**. Compare the new `bp.csv` with the one you moved away before deleting it.
 
 ---
 

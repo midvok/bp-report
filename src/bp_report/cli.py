@@ -82,15 +82,16 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
 # - All files are loaded and merged before anything is written or moved, so a
 #   crash aborts the run without changing bp.csv or the inbox.
 # - Files that don't match the import format are skipped with a warning and
-#   stay in the inbox.
+#   stay where they are.
 # - Implausible readings are listed on stderr; the rest of the file is merged.
 # - Manual readings that an imported reading covers are dropped and listed.
 # - bp.csv is backed up once a day before it changes.
+# - Imported files are moved to the archive, except those already in it, so a
+#   rebuild from the archive keeps its file names.
 #------------------------------------------------------------------------------
 def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
     """Merge the given import files (or the inbox) into bp.csv."""
-    from_inbox = not files
-    if from_inbox:
+    if not files:
         folder.inbox.mkdir(parents=True, exist_ok=True)
         files = folder.inbox_files()
 
@@ -98,18 +99,22 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
             print(f"Nothing to import in {folder.inbox}")
             return
 
-    # 1. Load and merge every file in memory
+    # 1. Load and merge every file in memory, each file once
+    files = list({p.resolve(): p for p in files}.values())
     master = data.read_master(folder.master)
     loaded = []
     for path in files:
+        archived = path.resolve().is_relative_to(folder.imported.resolve())
+        file_source = source or (data.archive_label(path) if archived else None)
+
         try:
-            readings, rejected = data.load_export(path, source)
+            readings, rejected = data.load_export(path, file_source)
         except ValueError as err:
             msg.warning(f"Skipped {path.name}: {err}")
             continue
 
         master, added = data.merge(master, readings)
-        loaded.append((path, readings))
+        loaded.append((path, readings, archived))
         print(f"{path.name}: {len(readings)} readings, {added} new")
 
         if not rejected.empty:
@@ -128,8 +133,9 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
     data.write_master(master, folder.master)
     print(f"bp.csv: {len(master)} readings")
 
-    if from_inbox:
-        for path, readings in loaded:
+    # 3. Move the files to the archive, unless they are already in it
+    for path, readings, archived in loaded:
+        if not archived:
             target = data.archive(path, readings, folder.imported)
             print(f"  -> {target.relative_to(folder.root)}")
 

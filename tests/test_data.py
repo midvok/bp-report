@@ -392,6 +392,24 @@ def test_backup_master_prunes_old_copies(tmp_path: Path) -> None:
 
 
 #------------------------------------------------------------------------------
+# archive_label
+#------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("2026-06-09_to_2026-12-05_omron.csv", "omron"),
+        ("2026-06-09_to_2026-12-05_omron_2.xlsx", "omron"),
+        ("2026-06-09_to_2026-12-05_wrist-x.csv", "wrist-x"),
+        ("2026-06-09_to_2026-12-05_mixed.csv", None),
+        ("manual.csv", None),
+        ("export.csv", None),
+    ],
+)
+def test_archive_label(name: str, expected: str | None) -> None:
+    assert data.archive_label(Path(name)) == expected
+
+
+#------------------------------------------------------------------------------
 # read_master and write_master
 #------------------------------------------------------------------------------
 def test_read_master_without_file(tmp_path: Path) -> None:

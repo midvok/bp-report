@@ -389,3 +389,12 @@ def archive(path: Path, readings: pd.DataFrame, folder: Path) -> Path:
         n += 1
 
     return Path(shutil.move(path, target))
+
+
+def archive_label(path: Path) -> str | None:
+    """Return the source label of an archived file name, or None if it has none."""
+    found = re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}_([a-z0-9-]+?)(?:_\d+)?", path.stem
+    )
+    label = found and found.group(1)
+    return label if label and label != "mixed" else None

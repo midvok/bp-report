@@ -84,6 +84,34 @@ def test_reimport_adds_nothing(home: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert "0 new" in result.stdout
+    assert archived.exists()  # Files already in the archive keep their name
+
+
+def test_import_file_is_archived(tmp_path: Path) -> None:
+    export = tmp_path / "wrist-monitor.csv"
+    export.write_text("date,time,sys,dia\n2026-12-14,07:30,132,84\n")
+
+    result = bp(tmp_path, "import", "--source", "wrist", str(export))
+
+    assert result.returncode == 0, result.stderr
+    assert not export.exists()
+    archived = tmp_path / "data" / "imported" / "2026-12-14_to_2026-12-14_wrist.csv"
+    assert archived.exists()
+
+
+def test_rebuild_keeps_source_label(tmp_path: Path) -> None:
+    export = tmp_path / "wrist-monitor.csv"
+    export.write_text("date,time,sys,dia\n2026-12-14,07:30,132,84\n")
+    bp(tmp_path, "import", "--source", "wrist", str(export))
+    (tmp_path / "data" / "bp.csv").unlink()
+
+    # Rebuild without --source: the label comes from the archived file name
+    imported = sorted((tmp_path / "data" / "imported").iterdir())
+    result = bp(tmp_path, "import", *map(str, imported))
+
+    assert result.returncode == 0, result.stderr
+    master = data.read_master(tmp_path / "data" / "bp.csv")
+    assert master["source"].tolist() == ["wrist"]
 
 
 def test_inbox_warning(tmp_path: Path) -> None:
