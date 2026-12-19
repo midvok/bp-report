@@ -1,290 +1,305 @@
-# BP — Blood pressure report generator
+# BP — Blood Pressure Report Generator
 
 > [!warning]
 > This project is still a **_work in progress_**.
 
-**bp** is a small command-line tool that imports blood pressure exports from the **OMRON connect** app into one master table and generates printable PDF reports from it. It replaces the old manual **Excel** workflow.
+**bp** is a command-line tool that imports and merges blood pressure readings from any compatible **CSV** or **XLSX** file (such as exports from the **OMRON connect** app) and manual entries into one master table. It shows statistics in the terminal, exports summary tables to CSV or XLSX, and generates compact, printable **PDF** reports.
 
-## Code and data folders
+## Why bp
 
-The code and the health data live in **_separate folders_**:
+The free PDF reports from the **OMRON connect** app are impractical for reviewing blood pressure or bringing to a doctor's visit. The longest period the app exports is 6 months—with no longer-term overview—and that alone spreads over 50 pages without an overview page or useful statistics. If you want a better premium report, you have to pay a subscription just for the reports.
 
-- **Repository** (this folder): the Python code, managed with **uv** and **Git**.
-- **Data folder** (`BP_HOME`): readings, exports and reports. It can be synced to cloud storage such as **Nextcloud** or **OneDrive**.
-
-> [!important]
-> Health data **_never goes into the repository_**. `.gitignore` blocks all `*.csv`, `*.xlsx` and `*.pdf` files as a safety net.
-
-### Repository
-
-```
-bp-report/
-├── src/bp_report/
-│   ├── cli.py        # Command-line entry point (`bp`)
-│   ├── cli_args.py   # Command-line options and help texts
-│   ├── datadir.py    # Data folder: find it and name its files
-│   ├── data.py       # Load, normalize and merge exports into bp.csv
-│   ├── stats.py      # Daily, monthly and yearly averages
-│   ├── report.py     # PDF report for a date range
-│   ├── trend.py      # One-page long-term trend report
-│   └── demo.py       # Synthetic demo data folder
-├── docs/
-│   └── data-format.md # Import, master and events table format
-├── tests/            # pytest unit and smoke tests
-├── .env.example      # Template for the data folder path
-├── .env              # Your data folder path (not committed)
-└── pyproject.toml
-```
-
-### Data folder
-
-Set the data folder path as `BP_HOME` (see `.env.example`). **bp** uses the first value it finds: a `BP_HOME` environment variable, `.env` in the repository root, or `.env` in the user config folder (see [Install without cloning](#install-without-cloning)). All paths below are relative to `BP_HOME`. The folder itself **_must exist_**; **bp** creates the subfolders on first use.
-
-```
-BP-Reports/
-├── data/
-│   ├── inbox/        # Drop new exports and import files here
-│   ├── imported/     # Imported files, named <first date>_to_<last date>_<source>
-│   │   └── manual.csv  # Readings added with `bp add`
-│   ├── backups/      # Daily copies of bp.csv
-│   └── bp.csv        # Master table with all readings
-├── reports/          # Generated PDF reports
-├── excel/            # Old Excel workflow (legacy workbook, old exports)
-└── profile.toml      # Patient details for the PDF header
-```
-
-`profile.toml` is optional. Its values are printed in the report header:
-
-```toml
-# Shown in the PDF report header
-name = "Jan Novák"
-born = "1980-01-01"
-device = "Omron Complete"
-```
-
-## Importing Omron exports
-
-Request a report in the **OMRON connect** app. It arrives as a file named `Your Requested OMRON Report from <start> to <end>`, in `.xlsx` or `.csv` format; either works. Exports may overlap: readings already in `bp.csv` are not added again.
-
-```bash
-# 1. Move the export into the inbox
-mv ~/Downloads/"Your Requested OMRON Report"*.xlsx "$BP_HOME/data/inbox/"
-
-# 2. Merge it into bp.csv and archive it
-bp import
-```
-
-### Pre-processing
-
-Each export is first normalized into the master table format: headers are matched case-insensitively without their unit, dates become `YYYY-MM-DD`, times `HH:MM`, and incomplete or implausible rows are dropped. A file without the required columns is **_skipped with a warning_** and stays in the inbox. See [Data format](docs/data-format.md) for the full rules.
-
-### Merging
-
-The normalized readings are then merged into `bp.csv`:
-
-- **Duplicates**: a reading is identified by **date, time, SYS and DIA**, so overlapping exports are counted only once.
-- **Pulse wins**: when a reading appears twice, the copy with a pulse value is kept (Omron exports beat legacy rows).
-- **Newest wins**: if both copies have a pulse, the newly imported copy is kept, so re-importing an export updates the device and flags of existing rows.
-- **Imported wins**: a manual reading on the same day with the same SYS and DIA, within 60 minutes or without a time, is replaced by the imported copy. The import lists the replaced readings.
-- **All or nothing**: all files are loaded and merged in memory before anything is written. `bp.csv` is replaced atomically, so a crash **_never leaves a half-written file_** or a half-empty inbox.
-- **Archiving**: after a successful import, the imported files are moved to `data/imported/` and renamed after their first and last reading date and their source (e.g. `2026-06-09_to_2026-12-05_omron.csv`). Files already in `data/imported/` are left as they are.
-
-> [!tip]
-> Before each change, **bp** copies `bp.csv` to `data/backups/bp.bak-<date>.csv`, once a day, and keeps the last 30 copies. Each copy holds the state before the day's first change, so a diff against `bp.csv` shows everything changed since.
-
-### Master table
-
-`data/bp.csv` holds one row per reading, newest first: date, time, SYS, DIA, pulse, source, device and the quality flags `ihb`, `movement` and `cuff_error`. See [Data format](docs/data-format.md#master-table) for all columns and value formats.
-
-## Usage
-
-```bash
-bp COMMAND [ARGS] [OPTIONS]
-```
-
-**Options**:
-
-- `-h, --help`: Show the help.
-- `-V, --version`: Show the version.
-- `--demo`: Use the demo data folder instead of `BP_HOME` (see [`bp demo`](#bp-demo)).
-
-**Commands**:
-
-- [`bp import [FILE...]`](#bp-import-file): Merge Omron exports and other import files into `bp.csv`.
-- [`bp add SYS/DIA [PULSE]`](#bp-add-sysdia-pulse): Add one reading to `bp.csv` by hand.
-- [`bp stats`](#bp-stats): Print daily averages and the period average.
-- [`bp report`](#bp-report): Write the PDF report for a date range.
-- [`bp trend`](#bp-trend): Write the one-page long-term trend report.
-- [`bp demo`](#bp-demo): Rebuild the demo data folder with synthetic readings.
-
-**Examples**:
-
-```bash
-bp import
-bp stats --from 2026-06-01 --to 2026-12-06
-bp report --from 2026-06-01
-bp trend --from 2023
-```
-
-> [!note]
-> All averages are **_averages of daily averages_**: every day counts once, however many readings it has.
-
-## Commands
-
-### `bp import [FILE...]`
-
-Merges Omron exports and other import files into `bp.csv` (see [Importing Omron exports](#importing-omron-exports) and [Data format](docs/data-format.md)).
-
-- **Without `FILE`**: imports every `.csv` and `.xlsx` file in `data/inbox/` and moves them to `data/imported/`.
-- **With `FILE`**: imports the given files and moves them to `data/imported/` as well. Files already in `data/imported/` **_stay as they are_**, so a rebuild keeps their names and, without `--source`, takes the source from the file name.
-- `--source NAME`: set the source of the readings; a `source` column in the file still wins. Default: the label in the file name for files in `data/imported/`, else `omron` for OMRON devices and `legacy` for others.
-
-Prints the number of readings and new readings per file, the implausible readings it skipped, and the new total in `bp.csv`.
-
-> [!tip]
-> `data/imported/` holds every file imported from the inbox and the readings added with `bp add`, so it can rebuild `bp.csv` from scratch: move `bp.csv` away and run `bp import "$BP_HOME"/data/imported/*`.
-
-> [!warning]
-> A rebuild **_loses every hand edit to `bp.csv`_**. Compare the new `bp.csv` with the one you moved away before deleting it.
-
----
-
-### `bp add SYS/DIA [PULSE]`
-
-Adds one reading to `bp.csv`, e.g. from a device without an export. The reading gets the source `manual` and is checked like an import, so implausible values are refused and a reading already in `bp.csv` is not added twice. A reading that an import already covers is refused too (see [Merging](#merging)).
-
-Each reading is also kept in `data/imported/manual.csv`, so rebuilding `bp.csv` from `data/imported/` restores it. **_Fix typos in manual readings there as well as in `bp.csv`_**, or a rebuild brings them back.
-
-- **Without options**: dates the reading now.
-- `-d, --date DATE`: Day of the reading, in any [import date format](docs/data-format.md#values) such as `2026-12-13` or `13.12.2026`; a day and month without a year (`13.12.` or `13/12`) are in the current year. Without `--time`, its time is **_unknown_**.
-- `-t, --time HH:MM`: Time of the reading, 24-hour; without `--date`, the day is today.
-- `PULSE`: Pulse in bpm (optional).
-
-Readings in the future are refused, so give `--date` for last night's reading after midnight.
-
----
-
-### `bp stats`
-
-Prints the average SYS and DIA of each day with the number of readings, followed by the period average.
-
-- `--from DATE`: First day (`YYYY-MM-DD`); default: first reading.
-- `--to DATE`: Last day (`YYYY-MM-DD`); default: last reading.
-- `--csv`, `--xlsx`: Write the table of the view, without the summary, to `reports/BP_stats_<view>_<first day>_to_<last day>.csv` or `.xlsx` instead of printing it. Shares of high days are fractions from 0 to 1, shown as percent in XLSX. Needs a period or view option. Prefer XLSX for Excel where the decimal separator is a comma.
-
----
-
-### `bp report`
-
-Writes an A4 PDF report for a date range to `reports/BP_report_<first day>_to_<last day>.pdf`, named after the first and last day with readings.
-
-- `--from DATE`: First day (`YYYY-MM-DD`); default: 90 days before `--to`.
-- `--to DATE`: Last day (`YYYY-MM-DD`); default: last reading.
-
-The report is in **English** and contains:
-
-- **Page 1**: header with the profile, period summary, chart of daily averages, chart of monthly ranges and the start of the daily table (newest day first).
-- **Further pages**: the rest of the daily table in three columns.
-- **Fixed scale**: charts use the same mmHg range in every report, so reports are easy to compare.
-- **Home limits**: dashed lines at **135/85 mmHg** (ESH limits for home measurement).
-- **Print friendly**: readable on black-and-white printers.
-
----
-
-### `bp trend`
-
-Writes a one-page A4 landscape report of the long-term trend to `reports/BP_trend_<first year>_to_<last year>.pdf`.
-
-- `--from YEAR`: First year; default: first year with readings.
-- `--to YEAR`: Last year; default: last year with readings.
-
-The page shows quarterly averages with their typical range (25th to 75th percentile), a strip with the number of measured days per quarter, and a table with one row per year. Years with fewer than 30 measured days are greyed out.
-
----
-
-### `bp demo`
-
-Rebuilds the **demo data folder** with **synthetic** readings, to try **bp** without real data or to make screenshots. With the **`--demo`** option, every command uses this folder instead of `BP_HOME`; **bp** builds it on first use. Run `bp demo` again to start over or to move the readings up to yesterday.
-
-```bash
-bp --demo import
-bp --demo stats
-bp --demo report
-bp demo           # Start over, for example to import again
-```
-
-The demo folder holds:
-
-- **`data/bp.csv`**: eight years of readings of a made-up patient up to six months ago: first sparse **legacy** rows, then **OMRON** readings with time, pulse and flags.
-- **`data/inbox/`**: the last seven months up to yesterday as an OMRON connect-style CSV and XLSX export, overlapping `bp.csv` by one month and with one broken reading for `bp import` to skip.
-- **`profile.toml`**: a demo patient for the report header.
-
-It lives in the user cache folder, and `bp demo` prints its path. Demo commands **_never read `BP_HOME` or `.env`_**, so they never touch real data. Runs on the same day generate the same data.
-
-| OS      | Demo folder                            |
-| :------ | :------------------------------------- |
-| Linux   | `~/.cache/bp-report/demo`              |
-| macOS   | `~/Library/Caches/bp-report/demo`      |
-| Windows | `%LOCALAPPDATA%\bp-report\Cache\demo`  |
-
-> [!warning]
-> `bp demo` **_deletes everything in the demo folder_**, including reports made there.
+**bp** turns your raw exports into concise, print-friendly reports with fixed scales, period summaries, and long-term trends—**_locally, offline, and free_**.
 
 ## Installation
 
-This tool (**bp**) only requires **uv** on your machine (see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)). You don't need Python pre-installed—**uv** fetches the required Python version if needed and installs all packages into a local `.venv/` folder, leaving any existing Python untouched.
+**bp** requires **uv** (see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)) and **Git** (unless you download a ZIP archive; see [Run from a clone](#run-from-a-clone)). You don't need Python pre-installed: **uv** fetches the required Python version and creates an isolated environment automatically.
+
+### Install from GitHub (without cloning)
+
+Recommended for most users. Installs `bp` globally as a **uv** tool straight from GitHub:
+
+```bash
+# 1. Install bp as a global uv tool
+uv tool install git+https://github.com/midvok/bp-report
+
+# 2. Try it immediately with synthetic data (no BP_HOME needed)
+bp --help
+bp --demo stats
+```
+
+- **`bp` not found**: run `uv tool update-shell` and open a new terminal.
+- **Use your own data**: configure `BP_HOME` before importing or generating reports (see [Setting BP_HOME](#setting-bp_home)).
+- **Pin a version**: append `@<tag>` or `@<commit>` to the repository URL.
+- **Update later**: run `uv tool upgrade bp-report`.
+- **Uninstall**: run `uv tool uninstall bp-report` (your data folder stays untouched).
+
+### Run from a clone
+
+Keeps a local copy of the repository and runs `bp` inside its `.venv/` without installing it globally:
 
 ```bash
 # 1. Get the code
 git clone https://github.com/midvok/bp-report.git
 cd bp-report
 
-# 2. Create .env, then set BP_HOME in it to an existing data folder
+# 2. Create .env and set BP_HOME to an existing data folder
 cp .env.example .env
 
-# 3. Install bp and its dependencies (omit --no-dev for development setup)
+# 3. Create .venv and install dependencies (omit --no-dev for development tools)
 uv sync --no-dev
 
-# 4. Run bp: show the help, import new exports, write the PDF report
+# 4. Run bp in the project environment
 uv run bp --help
-uv run bp import
-uv run bp report
 ```
 
-- **Without Git**: on the GitHub page, choose **Code → Download ZIP** and unpack it. The folder is named `bp-report-main`; continue with step 2 inside it.
-- **Exports**: `bp import` reads them from `data/inbox/` in the data folder (see [Importing Omron exports](#importing-omron-exports)).
-- **Development**: run `uv sync` without `--no-dev`, which also installs the development tools (see [Developer notes](docs/developer-notes.md#running-and-installing-bp)).
+- **Avoid typing `uv run`**: activate the virtual environment with `source .venv/bin/activate` (Linux/macOS) or `.venv\Scripts\activate` (Windows), then you can run `bp` directly.
+- **Without Git**: choose **Code → Download ZIP** on GitHub, unpack `bp-report-main`, and continue from step 2.
+- **Development setup**: run `uv sync` without `--no-dev` to install testing, linting, and formatting tools (see [Developer notes](docs/developer-notes.md)).
 
-### Global install (optional)
+### Global install from a clone
 
-To run `bp` from any folder instead of `uv run bp` inside the repository, install it as an editable **uv** tool from the repository folder:
+To run `bp` from any folder while keeping a local clone, install it as an editable **uv** tool from the repository root:
 
 ```bash
 uv tool install --editable .
 ```
 
-If `bp` isn't found afterwards, run `uv tool update-shell` and open a new terminal; it adds the folder with uv's tool commands to `PATH`.
+- **`bp` not found**: run `uv tool update-shell` and open a new terminal.
+- **Keep `--editable`**: an editable install reads `.env` and code straight from the repository folder; a regular `uv tool install .` copies the code and ignores the repository `.env`.
 
-> [!note]
-> An editable install reads `.env` from the repository folder. A regular install (`uv tool install .`) can't find it and uses the config file or environment variable instead (see [Install without cloning](#install-without-cloning)).
+## Data folder
 
-### Install without cloning
+Code and health data live in **_separate folders_**. The repository holds code only, while readings, exports, and reports live in the **data folder** (`BP_HOME`), which you can safely sync via **Nextcloud**, **OneDrive**, or similar storage.
 
-To use **bp** without keeping a copy of the code, install it straight from GitHub as a **uv** tool:
+> [!important]
+> Health data **_never goes into the repository_**. `.gitignore` blocks `*.csv`, `*.xlsx`, and `*.pdf` files as a safety net.
 
-```bash
-uv tool install git+https://github.com/midvok/bp-report
+All paths below are relative to `BP_HOME`. The root folder **_must exist_**; **bp** creates the subfolders on first use.
+
+```text
+BP-Reports/
+├── data/
+│   ├── backups/        # Daily copies of bp.csv (last 30 kept)
+│   ├── imported/       # Archived import files (<first>_to_<last>_<source>)
+│   │   └── manual.csv  # Readings added with `bp add`
+│   ├── inbox/          # Drop new CSV and XLSX import files here
+│   └── bp.csv          # Master table with all readings
+├── reports/            # Generated PDF reports and stats exports
+└── profile.toml        # Optional patient details for the PDF header
 ```
 
-Add `@<tag>` or `@<commit>` to the URL to install a specific version. Run `uv tool upgrade bp-report` to update. There's no repository folder in this case, so set `BP_HOME` in one of two ways:
+### Setting BP_HOME
 
-- **Config file**: create `.env` in the user config folder with the line `BP_HOME=~/Documents/Health/BP-Reports`. Forward slashes and `~` work on every OS.
-- **Environment variable**: set `BP_HOME` in your shell profile or user environment. After `setx` on Windows, open a new terminal.
+**bp** resolves `BP_HOME` in the following order and uses the **_first value it finds_**:
 
-| OS      | Config file                                    | Environment variable                           |
-|---------|------------------------------------------------|------------------------------------------------|
+1. **One-off command override**: set `BP_HOME` for a single invocation (overrides everything else).
+
+```bash
+BP_HOME=path/to/BP-Reports bp COMMAND [OPTIONS]
+```
+
+2. **Environment variable**: export `BP_HOME` in your shell profile or user environment.
+
+```bash
+# Linux (~/.bashrc) or macOS (~/.zshrc)
+export BP_HOME=~/Documents/Health/BP-Reports
+```
+
+3. **Repository `.env`**: create `.env` in the repository root (used when running from a clone or an editable install).
+
+```bash
+cp .env.example .env
+# Set inside .env:
+# BP_HOME=~/Documents/Health/BP-Reports
+```
+
+4. **User config `.env`**: create `.env` in the user config folder (works with any install, including global installs from GitHub).
+
+```bash
+# Linux example
+mkdir -p ~/.config/bp-report
+echo 'BP_HOME=~/Documents/Health/BP-Reports' > ~/.config/bp-report/.env
+```
+
+Forward slashes and `~` work in `.env` on every OS. If `BP_HOME` is unset, **bp** prints the expected config file path in its error message.
+
+| OS      | User config `.env`                             | Environment variable                           |
+| :------ | :--------------------------------------------- | :--------------------------------------------- |
 | Linux   | `~/.config/bp-report/.env`                     | `export BP_HOME=...` in `~/.bashrc`            |
 | macOS   | `~/Library/Application Support/bp-report/.env` | `export BP_HOME=...` in `~/.zshrc`             |
 | Windows | `%APPDATA%\bp-report\.env`                     | `setx BP_HOME "~\Documents\Health\BP-Reports"` |
 
-If `BP_HOME` is missing, **bp** prints the config file path in its error message.
+### Patient profile
+
+`profile.toml` is optional; its fields appear in the PDF report header:
+
+```toml
+# Shown in the PDF report header
+name = "Jan Novák"
+born = "1980-01-01"
+device = "OMRON Complete"
+```
+
+## Usage
+
+```bash
+bp [OPTIONS] COMMAND [ARGS]
+```
+
+**Global options** (`--demo` also works after `COMMAND`):
+
+- `-h, --help`: Show help.
+- `-V, --version`: Show the version.
+- `--demo`: Use the synthetic demo data folder instead of `BP_HOME`.
+
+**Commands**:
+
+| Command                                          | Summary                                                            |
+| :----------------------------------------------- | :----------------------------------------------------------------- |
+| [`bp import [FILE...]`](#bp-import-file)         | Merge CSV or XLSX files into `bp.csv` and archive them.            |
+| [`bp add SYS/DIA [PULSE]`](#bp-add-sysdia-pulse) | Add a single reading by hand.                                      |
+| [`bp stats`](#bp-stats)                          | Show the terminal dashboard, period tables, or export to CSV/XLSX. |
+| [`bp report`](#bp-report)                        | Generate an A4 portrait PDF visit report for a date range.         |
+| [`bp trend`](#bp-trend)                          | Generate a one-page A4 landscape long-term trend PDF.              |
+| [`bp demo`](#bp-demo)                            | Reset the demo data folder with fresh synthetic readings.          |
+
+**Examples**:
+
+```bash
+bp import                     # Import all files from data/inbox/
+bp add 132/84 72              # Add one reading with pulse, dated now
+bp stats                      # Print the terminal dashboard
+bp stats -M --last 12 --xlsx  # Export last 12 months to XLSX
+bp report --last 90           # Write a 90-day PDF visit report
+bp trend --from 2023          # Write a long-term trend PDF from 2023
+```
+
+> [!note]
+> All period statistics are **_averages of daily averages_**: every measured day counts once, regardless of how many readings were taken that day.
+
+## Commands
+
+### `bp import [FILE...]`
+
+Merges CSV and XLSX files in the [import format](docs/data-format.md#import-table) into `bp.csv` and moves imported files to `data/imported/`.
+
+- **Without `FILE`**: imports every `.csv` and `.xlsx` file in `data/inbox/`.
+- **With `FILE`**: imports the given files and archives them. Files already inside `data/imported/` **_stay where they are_** and keep their filename source label.
+- `--source NAME`: sets the source label for rows without a `source` column (default: filename label for archived files, else `omron` for OMRON devices and `legacy` for others).
+
+Prints readings loaded and added per file, any skipped implausible rows, any replaced manual readings, and the new total in `bp.csv`.
+
+> [!tip]
+> Because `data/imported/` keeps every archived export and `manual.csv`, you can rebuild `bp.csv` from scratch: move `bp.csv` aside and run `bp import "$BP_HOME"/data/imported/*`.
+
+> [!warning]
+> Rebuilding **_loses manual edits made directly to `bp.csv`_**. Diff the rebuilt file against your old copy before deleting it.
+
+### `bp add SYS/DIA [PULSE]`
+
+Adds one reading with source `manual` to `bp.csv` and logs it in `data/imported/manual.csv` so rebuilds preserve it. Readings go through the same plausibility and duplicate checks as imports, and future timestamps are refused.
+
+- **Without date/time options**: dates the reading now.
+- `-d, --date DATE`: reading date in any [import date format](docs/data-format.md#values) (e.g. `2026-12-13`, `13.12.2026`, or `13/12` for the current year). Without `--time`, the time stays **_unknown_**.
+- `-t, --time HH:MM`: 24-hour time; without `--date`, uses today.
+- `PULSE`: optional pulse in bpm.
+
+### `bp stats`
+
+Shows blood pressure statistics in the terminal, or exports a table to `reports/`. Without options, prints the **dashboard** (overview of range, readings, sources, and flags; yearly averages plus the last 4 quarters; and averages for the last 90, 30, and 7 days).
+
+- **Period**:
+  - `--from DATE`, `--to DATE`: first and last day (accepts loose dates such as `2026-06-01` or `15/6`; defaults: first and last reading).
+  - `-n, --last N`: last `N` days, months, quarters, or years matching the view (cannot be combined with `--from`).
+- **View**:
+  - `-D, --daily`: one row per day (default when a period is given).
+  - `-M, --monthly`: one row per calendar month.
+  - `-Q, --quarterly`: one row per calendar quarter.
+  - `-Y, --yearly`: one row per calendar year.
+- **Export** (requires a period or view option):
+  - `--csv`: write the view table (without the summary) to `reports/BP_stats_<view>_<first>_to_<last>.csv`.
+  - `--xlsx`: write the view table to `.xlsx` instead (prefer **XLSX** for Excel locales that use a comma decimal separator).
+
+### `bp report`
+
+Writes a multi-page A4 portrait PDF visit report to `reports/BP_report_<first>_to_<last>.pdf`.
+
+- `--from DATE`: first day (loose dates accepted); mutually exclusive with `--last`.
+- `-n, --last N`: last `N` days up to `--to` (default: 90 days).
+- `--to DATE`: last day (default: last reading).
+
+The report includes:
+
+- **Page 1**: patient header, period summary, daily average line chart, monthly range bar chart, and the start of the daily table (newest day first).
+- **Continuation pages**: remaining daily averages in three columns.
+- **Fixed scales and limits**: consistent mmHg y-axis and cell shading across reports, dashed **135/85 mmHg** home hypertension limits (ESH guidelines), and greyscale-safe colors.
+
+### `bp trend`
+
+Writes a one-page A4 landscape long-term trend report to `reports/BP_trend_<first>_to_<last>.pdf`.
+
+- `--from YEAR`: first four-digit year (default: first year with readings).
+- `--to YEAR`: last four-digit year (default: last year with readings).
+
+Shows quarterly averages with their 25th–75th percentile band, a bar strip of measured days per quarter, and a yearly summary table (years with fewer than 30 measured days are greyed out).
+
+### `bp demo`
+
+Rebuilds the **demo data folder** with 8 years of synthetic readings up to yesterday (older legacy rows plus newer OMRON readings in `bp.csv`, two overlapping CSV/XLSX exports in `data/inbox/` with one broken reading, and a demo `profile.toml`).
+
+```bash
+bp --demo stats
+bp --demo import
+bp --demo report
+bp demo           # Reset the demo folder to start over
+```
+
+Add `--demo` to any command to run against this folder; it is created automatically on first use. Demo commands **_never read `BP_HOME` or `.env`_**, so real data is never touched.
+
+| OS      | Demo folder                           |
+| :------ | :------------------------------------ |
+| Linux   | `~/.cache/bp-report/demo`             |
+| macOS   | `~/Library/Caches/bp-report/demo`     |
+| Windows | `%LOCALAPPDATA%\bp-report\Cache\demo` |
+
+> [!warning]
+> `bp demo` **_deletes everything in the demo folder_**, including any reports created there.
+
+## Importing and merging
+
+Any CSV or XLSX file matching the [import table format](docs/data-format.md#import-table) can be imported—**OMRON connect** exports (`Your Requested OMRON Report from <start> to <end>.csv` or `.xlsx`) work out of the box.
+
+```bash
+# 1. Drop new export files into the inbox (or pass file paths directly to `bp import`)
+mv ~/Downloads/"Your Requested OMRON Report"*.xlsx "$BP_HOME/data/inbox/"
+
+# 2. Normalize, merge into bp.csv, and archive
+bp import
+```
+
+### Pre-processing
+
+Headers are matched case-insensitively without units, dates become `YYYY-MM-DD`, times become 24-hour `HH:MM`, and incomplete or implausible rows are filtered out. Files missing required columns or containing invalid formats are **_skipped with a warning_** and left in the inbox.
+
+### Merging rules
+
+- **Deduplication**: readings are keyed by **date, time, SYS, and DIA**, so overlapping exports are safe.
+- **Pulse wins**: if a duplicate appears, the copy with a pulse value is kept.
+- **Newest wins**: if both copies have a pulse, the newly imported row replaces the old one, updating device and flag fields.
+- **Imported wins over manual**: a manual reading on the same day with matching SYS/DIA (and pulse, if both have one), within 60 minutes or without a time, is replaced by the imported copy and reported.
+- **Atomic writes and backups**: all files are merged in memory before writing `bp.csv` atomically, and **bp** saves one daily backup to `data/backups/bp.bak-<date>.csv` (keeping the last 30) before modifying it.
+- **Archiving**: imported files are moved to `data/imported/` and named `<first>_to_<last>_<source>.<ext>`.
+
+### Master table
+
+`data/bp.csv` stores one row per reading, newest first: `date`, `time`, `sys`, `dia`, `pulse`, `source`, `device`, `ihb`, `movement`, and `cuff_error`. See [Data format](docs/data-format.md#master-table) for exact column types and values.
+
+## Documentation
+
+| Document                                        | Contents                                                            |
+| :---------------------------------------------- | :------------------------------------------------------------------ |
+| [Data format](docs/data-format.md)              | Import, master, manual journal, and events table specifications.    |
+| [Blood pressure statistics](docs/statistics.md) | Formulas, percentiles, ESH limits, rounding, and color scales.      |
+| [Code guide](docs/code-guide.md)                | Data flow, module roles, libraries, and pandas/matplotlib notes.    |
+| [Developer notes](docs/developer-notes.md)      | Repository layout, **uv** workflow, versioning, linting, and tests. |

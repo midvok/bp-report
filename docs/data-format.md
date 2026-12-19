@@ -14,7 +14,7 @@ This document specifies the files **bp** reads and writes: the **import table** 
 | Manual | `data/imported/manual.csv`   | `bp add`           | Readings added by hand, kept for rebuilds   |
 | Events | `data/events.csv`            | User, by hand      | Medication changes, doctor visits and notes |
 
-All locations are relative to the **data folder**, not to the repository. Its path is set as `BP_HOME`, taken from the environment variable, `.env` in the repository root, or `.env` in the user config folder, in that order (see [Code and data folders](../README.md#code-and-data-folders)).
+All locations are relative to the **data folder**, not to the repository. Its path is set as `BP_HOME`, taken from the environment variable, `.env` in the repository root, or `.env` in the user config folder, in that order (see [Data folder](../README.md#data-folder)).
 
 > [!important]
 > The tables hold health data, so they live **_outside the repository on purpose_**. The data folder can be synced to cloud storage, and the code can be shared without exposing any readings.

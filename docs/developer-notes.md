@@ -175,7 +175,7 @@ uv tool uninstall bp-report
 ```
 
 > [!note]
-> Keep the install **_editable_** to use the repo's `.env`. `datadir.py` finds it relative to its own file, two folders up from `src/bp_report/`. A regular install copies the code into the tool environment, where there is no repo `.env`; it falls back to `.env` in the user config folder (see [Install without cloning](../README.md#install-without-cloning)).
+> Keep the install **_editable_** to use the repo's `.env`. `datadir.py` finds it relative to its own file, two folders up from `src/bp_report/`. A regular install copies the code into the tool environment, where there is no repo `.env`; it falls back to `.env` in the user config folder (see [Setting BP_HOME](../README.md#setting-bp_home)).
 
 > [!note]
 > Inside the repo, `uv run bp` needs none of this: it syncs `.venv` with `pyproject.toml` before every run.
