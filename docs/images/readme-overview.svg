@@ -1,0 +1,295 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 848" width="880" height="848" role="img" aria-labelledby="title desc">
+  <title id="title">How bp works</title>
+  <desc id="desc">Data flow diagram showing how bp collects CSV/XLSX exports and manual readings, stores them in BP_HOME/data/bp.csv with daily backups and an archive, and generates terminal summaries, spreadsheet exports, and PDF reports.</desc>
+
+  <defs>
+    <style>
+      .sans { font-family: "Noto Sans", "DejaVu Sans", system-ui, -apple-system, sans-serif; }
+      .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .sec-num { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .sec-title { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 13px; font-weight: 700; fill: #334155; }
+      .sec-muted { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 11.5px; fill: #64748b; }
+      .card-title { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 13.5px; font-weight: 700; }
+      .card-sub { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 11px; }
+      .card-path { font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
+      .cmd-text { font-family: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 600; fill: #f8fafc; }
+      .edge-label { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 11px; fill: #475569; }
+      .legend-text { font-family: "Noto Sans", "DejaVu Sans", system-ui, sans-serif; font-size: 11px; fill: #64748b; }
+      .line-solid { fill: none; stroke: #64748b; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+      .line-dash { fill: none; stroke: #64748b; stroke-width: 1.4; stroke-dasharray: 5 4; stroke-linejoin: round; stroke-linecap: round; }
+    </style>
+
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 Z" fill="#64748b"/>
+    </marker>
+
+    <filter id="card-shadow" x="-5%" y="-8%" width="110%" height="122%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Explicit light canvas so the SVG stays readable on light and dark themes -->
+  <rect x="1" y="1" width="878" height="846" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 1: COLLECT READINGS                                           -->
+  <!-- ===================================================================== -->
+  <rect x="130" y="24" width="620" height="226" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+
+  <!-- Section 1 header -->
+  <circle cx="156" cy="46" r="10" fill="#0284c7"/>
+  <text x="156" y="50" text-anchor="middle" class="sec-num">1</text>
+  <text x="174" y="50.5" class="sec-title">Collect readings</text>
+
+  <!-- Device exports card (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="166" y="68" width="268" height="66" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <!-- File icon -->
+  <g transform="translate(182, 81)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 1.5h6l3.5 3.5v8.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z"/>
+    <path d="M9 1.5V5h3.5"/>
+    <path d="M4.5 8.5h5M4.5 11h5"/>
+  </g>
+  <text x="204" y="93" class="card-title" fill="#78350f">Device exports</text>
+  <text x="182" y="111" class="card-sub" fill="#92400e">OMRON connect &amp; compatible files</text>
+  <text x="182" y="126" class="card-path" fill="#92400e">data/inbox/*.csv, *.xlsx</text>
+
+  <!-- Manual entry card (green) -->
+  <g filter="url(#card-shadow)">
+    <rect x="494" y="68" width="220" height="66" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3"/>
+  </g>
+  <!-- User/prompt icon -->
+  <g transform="translate(510, 81)" fill="none" stroke="#15803d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2"/>
+    <path d="M4.5 6.5l2.5 2-2.5 2M8.5 10.5h2.5"/>
+  </g>
+  <text x="532" y="93" class="card-title" fill="#14532d">Manual entry</text>
+  <text x="510" y="111" class="card-sub" fill="#166534">Typed directly in the terminal</text>
+  <text x="510" y="126" class="card-path" font-size="10" fill="#166534">optional: PULSE, -d, -t</text>
+
+  <!-- Vertical connectors to Normalize & merge -->
+  <path d="M 300 134 L 300 176" class="line-solid" marker-end="url(#arrow)"/>
+  <path d="M 604 134 L 604 176" class="line-solid" marker-end="url(#arrow)"/>
+
+  <!-- Command pills -->
+  <rect x="256" y="143" width="88" height="22" rx="11" fill="#1e293b"/>
+  <text x="300" y="158" text-anchor="middle" class="cmd-text">bp import</text>
+
+  <rect x="546" y="143" width="116" height="22" rx="11" fill="#1e293b"/>
+  <text x="604" y="158" text-anchor="middle" class="cmd-text">bp add SYS/DIA</text>
+
+  <!-- Normalize & merge card (blue) -->
+  <g filter="url(#card-shadow)">
+    <rect x="210" y="180" width="460" height="54" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+  </g>
+  <!-- Sliders/filter icon -->
+  <g transform="translate(362, 192)" fill="none" stroke="#0369a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 3.5h12M4 8h8M6.5 12.5h3"/>
+  </g>
+  <text x="450" y="204" text-anchor="middle" class="card-title" fill="#0c4a6e">Normalize &amp; merge</text>
+  <text x="440" y="222" text-anchor="middle" class="card-sub" fill="#0369a1">Clean dates &amp; times  ·  skip implausible rows  ·  deduplicate</text>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 2: DATA STORE (BP_HOME)                                       -->
+  <!-- ===================================================================== -->
+  <rect x="30" y="298" width="820" height="130" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+
+  <!-- Header kept clear of the vertical arrows at x=440 and x=726 -->
+  <circle cx="54" cy="320" r="10" fill="#d97706"/>
+  <text x="54" y="324" text-anchor="middle" class="sec-num">2</text>
+  <text x="72" y="324.5" class="sec-title">Data store</text>
+
+  <rect x="148" y="310" width="66" height="20" rx="5" fill="#e2e8f0"/>
+  <text x="181" y="324" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" fill="#334155">BP_HOME</text>
+  <text x="222" y="324" class="sec-muted">env var · outside repo</text>
+
+  <!-- Daily backups card (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="46" y="342" width="216" height="70" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(62, 356)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 8a5.5 5.5 0 1 1 1.6 3.9"/>
+    <path d="M2.5 4.5V8H6"/>
+    <path d="M8 5.2V8l2 1.2"/>
+  </g>
+  <text x="84" y="368" class="card-title" fill="#78350f">Daily backups</text>
+  <text x="62" y="387" class="card-sub" fill="#92400e">Backups of master table</text>
+  <text x="62" y="402" class="card-path" fill="#92400e">data/backups/</text>
+
+  <!-- Master table card (amber, emphasized border) -->
+  <g filter="url(#card-shadow)">
+    <rect x="332" y="342" width="216" height="70" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>
+  </g>
+  <g transform="translate(348, 356)" fill="none" stroke="#92400e" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+    <path d="M1.5 6h13M1.5 10h13M6.5 6v8"/>
+  </g>
+  <text x="370" y="368" class="card-title" fill="#78350f">Master table</text>
+  <text x="348" y="387" class="card-sub" fill="#92400e">All processed readings</text>
+  <text x="348" y="402" class="card-path" font-weight="600" fill="#78350f">data/bp.csv</text>
+
+  <!-- Horizontal dashed arrow: Master table -> Daily backups -->
+  <path d="M 331 380 L 266 380" class="line-dash" marker-end="url(#arrow)"/>
+  <text x="297" y="363" text-anchor="middle" class="edge-label" font-size="10">daily</text>
+  <text x="297" y="374" text-anchor="middle" class="edge-label" font-size="10">backup</text>
+
+  <!-- Archive & journal card (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="618" y="342" width="216" height="70" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(634, 356)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="2" width="13" height="3.5" rx="1"/>
+    <path d="M2.5 5.5v7a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-7"/>
+    <path d="M6.2 8.8h3.6"/>
+  </g>
+  <text x="656" y="368" class="card-title" fill="#78350f">Archive &amp; journal</text>
+  <text x="634" y="387" class="card-sub" font-size="9.7" fill="#92400e">Already imported files &amp; manual log</text>
+  <text x="634" y="402" class="card-path" font-size="9.1" fill="#92400e">data/imported/ (+ manual.csv)</text>
+
+  <!-- ===================================================================== -->
+  <!-- SECTION 3: ANALYZE & REPORT (READ-ONLY)                               -->
+  <!-- ===================================================================== -->
+  <rect x="30" y="470" width="820" height="258" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+
+  <!-- Section 3 header -->
+  <circle cx="54" cy="492" r="10" fill="#16a34a"/>
+  <text x="54" y="496" text-anchor="middle" class="sec-num">3</text>
+  <text x="72" y="496.5" class="sec-title">Analyze &amp; report</text>
+  <rect x="192" y="483" width="66" height="19" rx="9.5" fill="#e2e8f0"/>
+  <text x="225" y="496" text-anchor="middle" class="sec-muted" font-size="10.5" font-weight="600">read-only</text>
+
+  <!-- Daily & period averages card (blue) -->
+  <g filter="url(#card-shadow)">
+    <rect x="190" y="510" width="500" height="54" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.4"/>
+  </g>
+  <!-- Bar/trend icon -->
+  <g transform="translate(340, 522)" fill="none" stroke="#0369a1" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 12.5h12"/>
+    <path d="M3.5 9.5l3-3 2.5 2 3.5-4.5"/>
+  </g>
+  <text x="450" y="534" text-anchor="middle" class="card-title" fill="#0c4a6e">Daily &amp; period averages</text>
+  <text x="440" y="552" text-anchor="middle" class="card-sub" fill="#0369a1">Uses averages of daily averages  ·  135/85 mmHg home limit</text>
+
+  <!-- Clean orthogonal bus from Daily & period averages to 4 outputs -->
+  <path d="M 440 564 L 440 580" class="line-solid"/>
+  <path d="M 140 634 L 140 588 Q 140 580 148 580 L 732 580 Q 740 580 740 588 L 740 634" class="line-solid" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M 340 580 L 340 634" class="line-solid" marker-end="url(#arrow)"/>
+  <path d="M 540 580 L 540 634" class="line-solid" marker-end="url(#arrow)"/>
+
+  <!-- Output command pills -->
+  <rect x="102" y="597" width="76" height="22" rx="11" fill="#1e293b"/>
+  <text x="140" y="612" text-anchor="middle" class="cmd-text">bp stats</text>
+
+  <rect x="256" y="597" width="168" height="22" rx="11" fill="#1e293b"/>
+  <text x="340" y="612" text-anchor="middle" class="cmd-text">bp stats --csv / --xlsx</text>
+
+  <rect x="498" y="597" width="84" height="22" rx="11" fill="#1e293b"/>
+  <text x="540" y="612" text-anchor="middle" class="cmd-text">bp report</text>
+
+  <rect x="702" y="597" width="76" height="22" rx="11" fill="#1e293b"/>
+  <text x="740" y="612" text-anchor="middle" class="cmd-text">bp trend</text>
+
+  <!-- Output 1: Terminal (green) -->
+  <g filter="url(#card-shadow)">
+    <rect x="50" y="638" width="180" height="74" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(64, 651)" fill="none" stroke="#15803d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="2.5" width="13" height="11" rx="2"/>
+    <path d="M4.5 6.5l2.5 2-2.5 2M8.5 10.5h2.5"/>
+  </g>
+  <text x="86" y="663" class="card-title" fill="#14532d">Terminal</text>
+  <text x="64" y="683" class="card-sub" fill="#166534">Overview dashboard</text>
+  <text x="64" y="698" class="card-sub" fill="#166534">&amp; period tables</text>
+
+  <!-- Output 2: Spreadsheets (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="250" y="638" width="180" height="74" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(264, 651)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.5" y="2" width="13" height="12" rx="1.5"/>
+    <path d="M1.5 6h13M6.5 6v8M1.5 10h13"/>
+  </g>
+  <text x="286" y="663" class="card-title" fill="#78350f">Spreadsheets</text>
+  <text x="264" y="683" class="card-sub" fill="#92400e">Exported CSV or XLSX stats</text>
+  <text x="264" y="698" class="card-path" font-size="9.8" fill="#92400e">reports/BP_stats_*</text>
+
+  <!-- Output 3: Report PDF (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="450" y="638" width="180" height="74" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(464, 651)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 1.5h6l3.5 3.5v8.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z"/>
+    <path d="M9 1.5V5h3.5M4.5 9.5l2-2 1.8 1.6 2.2-2.6"/>
+  </g>
+  <text x="486" y="663" class="card-title" fill="#78350f">Report PDF</text>
+  <text x="462" y="683" class="card-sub" font-size="9.1" fill="#92400e">Short-term · charts &amp; daily table</text>
+  <text x="464" y="698" class="card-path" font-size="9.5" fill="#92400e">reports/BP_report_*.pdf</text>
+
+  <!-- Output 4: Trend PDF (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="650" y="638" width="180" height="74" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(664, 651)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M1.5 3.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9Z"/>
+    <path d="M4 10l2.5-2.5 2 1.5 3-3.5"/>
+  </g>
+  <text x="686" y="663" class="card-title" fill="#78350f">Trend PDF</text>
+  <text x="664" y="683" class="card-sub" font-size="10.2" fill="#92400e">Long-term · multi-year trend</text>
+  <text x="664" y="698" class="card-path" font-size="9.5" fill="#92400e">reports/BP_trend_*.pdf</text>
+
+  <!-- ===================================================================== -->
+  <!-- CROSS-SECTION CONNECTORS (drawn above section frames for crisp arrows)-->
+  <!-- ===================================================================== -->
+  <!-- Section 1 -> Section 2: solid center write to Master table -->
+  <path d="M 440 234 L 440 338" class="line-solid" marker-end="url(#arrow)"/>
+  <rect x="398" y="264" width="84" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="440" y="277" text-anchor="middle" class="edge-label" font-weight="600">atomic write</text>
+
+  <!-- Section 1 -> Section 2: dashed right to Archive & journal -->
+  <path d="M 550 234 L 550 266 Q 550 274 558 274 L 718 274 Q 726 274 726 282 L 726 338" class="line-dash" marker-end="url(#arrow)"/>
+  <rect x="598" y="264" width="86" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="641" y="277" text-anchor="middle" class="edge-label">archive / log</text>
+
+  <!-- Section 2 -> Section 3: read Master table -->
+  <path d="M 440 412 L 440 506" class="line-solid" marker-end="url(#arrow)"/>
+  <rect x="415" y="439" width="50" height="19" rx="9.5" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="440" y="452" text-anchor="middle" class="edge-label">read</text>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM ROW: LEGEND + PATIENT PROFILE                                  -->
+  <!-- ===================================================================== -->
+  <!-- Dashed connectors from Patient profile up into Visit PDF & Trend PDF -->
+  <path d="M 640 764 L 640 748" class="line-dash"/>
+  <path d="M 540 716 L 540 740 Q 540 748 548 748 L 732 748 Q 740 748 740 740 L 740 716" class="line-dash" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+
+  <!-- Patient profile card (amber) -->
+  <g filter="url(#card-shadow)">
+    <rect x="520" y="764" width="240" height="58" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.3"/>
+  </g>
+  <g transform="translate(538, 777)" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="5.5" r="3"/>
+    <path d="M2.5 13.5c0-2.6 2.5-4.3 5.5-4.3s5.5 1.7 5.5 4.3"/>
+  </g>
+  <text x="560" y="789" class="card-title" fill="#78350f">Patient profile</text>
+  <text x="538" y="808" class="card-path" fill="#92400e">profile.toml</text>
+  <text x="620" y="808" class="card-sub" fill="#92400e">· optional PDF header</text>
+
+  <!-- Subtle legend on bottom-left -->
+  <g transform="translate(46, 779)">
+    <rect x="0" y="0" width="12" height="12" rx="3" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.1"/>
+    <text x="18" y="10" class="legend-text">Processing</text>
+
+    <rect x="92" y="0" width="12" height="12" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1.1"/>
+    <text x="110" y="10" class="legend-text">File / folder</text>
+
+    <rect x="188" y="0" width="12" height="12" rx="3" fill="#dcfce7" stroke="#16a34a" stroke-width="1.1"/>
+    <text x="206" y="10" class="legend-text">Terminal</text>
+
+    <rect x="0" y="21" width="24" height="11" rx="5.5" fill="#1e293b"/>
+    <text x="30" y="30.5" class="legend-text">CLI command</text>
+
+    <line x1="118" y1="26.5" x2="144" y2="26.5" stroke="#64748b" stroke-width="1.4" stroke-dasharray="4 3"/>
+    <text x="150" y="30.5" class="legend-text">Optional / secondary</text>
+  </g>
+</svg>

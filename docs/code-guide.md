@@ -1,71 +1,55 @@
 # Code Guide
 
-This document explains how the **bp** code works: the data flow through the modules, the libraries it uses, and short **pandas** and **matplotlib** examples of the techniques behind the reports.
+This document explains how the **bp** codebase works: the data flow through its modules, the libraries it uses, and short **pandas** and **matplotlib** examples of the techniques behind the reports.
 
 ## Data flow
 
-**bp** works as a pipeline around one file, the master table `bp.csv`. `bp import` writes it, and every other command only reads it:
+**bp** works as a pipeline around one file, the master table `data/bp.csv`. `bp import` and `bp add` write it (backing it up daily and keeping imported files and `manual.csv` in `data/imported/`); every reporting command only reads it.
 
-```text
-data/inbox/*.csv, *.xlsx
-   │
-   │  bp import
-   │    data.load_export()     read, normalize, split off implausible rows
-   │    data.merge()           add to the master table, drop duplicates
-   │    data.drop_manual_duplicates()
-   │                           drop manual copies of imported readings
-   │    data.backup_master()   daily copy to data/backups/
-   │    data.archive()         move the file to data/imported/
-   ▼
-data/bp.csv
-   │
-   │  bp stats | report | trend
-   │    stats.daily_means()    one row per day
-   │    stats.monthly_means()  months (visit report)
-   │    stats.summarize()      quarters and years (trend report)
-   ▼
-terminal                       ← bp stats
-reports/BP_report_*.pdf        ← bp report
-reports/BP_trend_*.pdf         ← bp trend
-```
+![Data flow through bp](diagrams/svg/code-guide-data-flow.svg)
 
-| Module        | Role                                                                  |
-| :------------ | :-------------------------------------------------------------------- |
-| `cli.py`      | Runs the commands; the only module that prints to the terminal        |
-| `cli_args.py` | Command-line options, argument validators and help texts              |
-| `console.py`  | Terminal output: dashboard and period tables                          |
-| `datadir.py`  | Finds the data folder from `BP_HOME` or the demo folder, names files  |
-| `data.py`     | Import, normalization and merging of `bp.csv`                         |
-| `stats.py`    | All calculations: daily, monthly, quarterly and yearly figures        |
-| `report.py`   | Visit report; also shared drawing helpers (colors, shading, rounding) |
-| `trend.py`    | Long-term trend report, reusing the helpers from `report.py`          |
+| Module        | Role                                                                                   |
+| :------------ | :------------------------------------------------------------------------------------- |
+| `cli.py`      | Runs the commands, coordinates the pipeline, and prints summaries and output paths     |
+| `cli_args.py` | Command-line options, argument validators, and help texts                              |
+| `messages.py` | Styled errors, warnings with hints, and success notes printed to stderr via **Rich**   |
+| `datadir.py`  | Resolves `BP_HOME` or the demo cache folder and names every path inside it             |
+| `data.py`     | Loading, normalization, plausibility checks, merging, daily backups, and archiving     |
+| `stats.py`    | Calculations: daily, monthly, quarterly, and yearly figures, plus half-up rounding     |
+| `console.py`  | Terminal tables for `bp stats`: dashboard, daily view, and period views                |
+| `export.py`   | Spreadsheet export of `bp stats` views to CSV and XLSX                                 |
+| `report.py`   | Visit PDF report plus shared drawing helpers (colors, shading, profile, limit lines)   |
+| `trend.py`    | Long-term trend PDF report, reusing the shared drawing helpers from `report.py`        |
+| `demo.py`     | Deterministic generator for the 8-year synthetic demo dataset (`bp demo` / `--demo`)   |
 
 ## Libraries used
 
-| Library               | Used for                                                    | Why                                                                                 |
-| :-------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------- |
-| **pandas**            | Reading CSV/XLSX, cleaning, merging, grouping and averaging | Tables with dates and missing values are its core strength; most steps are one line |
-| **matplotlib**        | Charts, tables and the PDF pages                            | Draws charts and tables on one page and writes multi-page PDFs on its own           |
-| **openpyxl**          | Reading `.xlsx` files                                       | The engine pandas uses for Excel files; never imported directly                     |
-| **python-dotenv**     | Loading `BP_HOME` from `.env` (repo root or user config)    | Keeps the private data path out of the code                                         |
-| **platformdirs**      | Finding the user config folder and the demo cache folder    | Knows the config and cache folders of Linux, macOS and Windows                      |
-| **tomllib** (stdlib)  | Reading `profile.toml`                                      | Built into Python, no extra dependency                                              |
-| **argparse** (stdlib) | Commands and options                                        | Built into Python and enough for four commands                                      |
+| Library               | Used for                                                       | Why                                                                                  |
+| :-------------------- | :------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| **pandas**            | Reading CSV/XLSX, cleaning, merging, grouping, and averaging   | Tables with dates and missing values are its core strength; most steps are one line  |
+| **matplotlib**        | Charts, tables, and multi-page PDF output                      | Draws charts and tables on one figure and writes multi-page PDFs on its own          |
+| **openpyxl**          | Reading and writing `.xlsx` files                              | The Excel engine for **pandas**; also formats dates, widths, and percents in exports |
+| **Rich**              | Terminal tables and styled status messages                     | Clean box tables and 16-color ANSI output that drops colors automatically when piped |
+| **NumPy**             | Generating synthetic readings in `demo.py`                     | Fast random distributions, seasonal curves, and array interpolation                  |
+| **python-dotenv**     | Loading `BP_HOME` from `.env` (repo root or user config)       | Keeps private data paths out of the code                                             |
+| **platformdirs**      | Finding the user config folder and demo cache folder           | Handles Linux, macOS, and Windows paths portably                                     |
+| **tomllib** (stdlib)  | Reading `profile.toml`                                         | Built into Python, no extra dependency                                               |
+| **argparse** (stdlib) | CLI commands and options                                       | Built into Python and sufficient for six subcommands                                 |
 
 A dedicated PDF library such as **ReportLab** or **WeasyPrint** would give finer control over text layout, but needs a second tool for the charts. With **matplotlib** the whole page, including the tables, is one figure, and everything is placed in the same coordinates.
 
 ## Pandas basics
 
-The examples below show the pandas features **bp** relies on, without the surrounding details. Each example continues with the `df` or `daily` table of the previous one.
+The examples below show the **pandas** features **bp** relies on, without the surrounding details. Each example continues with the `df` or `daily` table of the previous one.
 
 ### Loading and cleaning
 
-**bp** reads every column as text (`dtype=str`) and converts it explicitly, so a stray value can't silently change a column's type.
+**bp** reads CSV columns as text (`dtype=str`, `encoding="utf-8-sig"`) so stray values can't silently change a column's type, while XLSX files are read via `pd.read_excel()` so Excel date and time cells keep their native types before normalization.
 
 ```python
 import pandas as pd
 
-# In bp: raw = pd.read_csv(path, dtype=str) or pd.ExcelFile(path).parse(sheet)
+# In bp: pd.read_csv(path, dtype=str, encoding="utf-8-sig") or pd.read_excel(...)
 raw = pd.DataFrame({
     "Date": ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-03"],
     "Systolic (mmHg)": ["142", "138", "x", "131", "80"],
@@ -158,7 +142,7 @@ change = summary["sys"].dropna().diff()
 **bp** uses three **matplotlib** objects:
 
 - **Figure**: one page. `Figure(figsize=(8.27, 11.69))` is A4 portrait, in inches.
-- **Axes**: a rectangle on the page that holds one chart or table. `fig.add_axes((left, bottom, width, height))` places it in fractions of the page (0–1), measured from the bottom left corner.
+- **Axes**: a rectangle on the page that holds one chart or table. `fig.add_axes((left, bottom, width, height))` places it in fractions of the page (0–1), measured from the bottom-left corner.
 - **PdfPages**: the PDF file. Each `pdf.savefig(fig)` adds one page.
 
 **bp** creates `Figure` objects directly instead of using `matplotlib.pyplot`. **pyplot** keeps global state for interactive work (current figure, GUI windows), which a script that only writes PDFs doesn't need.
@@ -179,7 +163,7 @@ daily = pd.DataFrame(
 fig = Figure(figsize=(8.27, 11.69))
 ax = fig.add_axes((0.1, 0.55, 0.8, 0.35))
 
-# One line per column, plus a dashed limit line
+# One line per column, plus dashed limit lines
 ax.plot(daily.index, daily["sys"], marker="o", label="SYS")
 ax.plot(daily.index, daily["dia"], marker="s", label="DIA")
 ax.axhline(135, color="grey", linestyle="--", linewidth=0.8, label="limit 135/85")
@@ -188,7 +172,7 @@ ax.axhline(85, color="grey", linestyle="--", linewidth=0.8)
 # Fixed scale and readable dates
 ax.set_ylim(60, 180)
 ax.set_ylabel("mmHg")
-ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m."))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
 ax.grid(axis="y", linestyle="--")
 ax.legend(loc="upper right")
 ax.set_title("Daily average blood pressure")
@@ -213,13 +197,13 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
 rows = [
-    ["01.12.2026", 2, 140, 87],
-    ["02.12.2026", 1, 131, 82],
-    ["03.12.2026", 3, 152, 95],
+    ["2026-12-01", 2, 140, 87],
+    ["2026-12-02", 1, 131, 82],
+    ["2026-12-03", 3, 152, 95],
 ]
 cmap = LinearSegmentedColormap.from_list("bp", ["#e5f5e0", "#fee391", "#e34a33"])
 
-# Map SYS 110-160 mmHg to 0-1 for the SYS cell color
+# Map SYS 110–160 mmHg to 0–1 for the SYS cell color
 fills = [["white"] * 2 + [cmap((sys - 110) / 50), "white"] for _, _, sys, _ in rows]
 
 fig = Figure(figsize=(8.27, 11.69))
@@ -248,11 +232,11 @@ with PdfPages("table.pdf") as pdf:
 ```
 
 > [!note]
-> `bbox=[left, bottom, width, height]` stretches the table over the given part of the `Axes`. **bp** sets the height from the number of rows, so every row has the same height however long the table is.
+> `bbox=[left, bottom, width, height]` stretches the table over the given part of the `Axes` (in **bp**, `Bbox.from_bounds(...)` is used to satisfy type checks). **bp** computes the height from the number of rows, so every row has the same height however long the table is.
 
 ### Example: a multi-page report
 
-A report combines text, tables and charts on one `Figure` per page. All positions are fractions of the page.
+A report combines text, tables, and charts on one `Figure` per page. All positions are fractions of the page.
 
 ```python
 from matplotlib.backends.backend_pdf import PdfPages
@@ -272,7 +256,7 @@ with PdfPages("report.pdf", metadata={"Title": "Blood pressure"}) as pdf:
     table = fig.add_axes((0.05, 0.05, 0.35, 0.85))
     table.axis("off")
     table.table(
-        cellText=[["01.12.2026", 140]], colLabels=["Date", "SYS"], loc="upper center"
+        cellText=[["2026-12-01", 140]], colLabels=["Date", "SYS"], loc="upper center"
     )
 
     fig.text(0.95, 0.02, "page 1/2", ha="right", fontsize=6, color="gray")

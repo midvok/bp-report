@@ -1,10 +1,10 @@
 # Developer Notes
 
-This document explains how **bp** is set up, run and checked: the **uv** workflow, versioning, the code tools and the package layout.
+This document explains how **bp** is set up, run, checked, tested, and maintained: the **uv** workflow, code tools, test suite, versioning, upgrades, and optional data analysis setup.
 
 ## Project setup with uv
 
-**uv** is a Python project manager. It installs Python itself, creates the virtual environment, resolves the dependencies and runs commands in that environment. It replaces `pyenv`, `venv`, `pip` and `pip-tools` with one fast tool.
+**uv** is a Python project manager. It installs Python itself, creates the virtual environment, resolves dependencies, and runs commands in that environment, replacing `pyenv`, `venv`, `pip`, and `pip-tools` with one fast tool.
 
 The files **uv** works with, as they appear in **bp**:
 
@@ -15,7 +15,7 @@ bp-report/
 │   ├── lib/                # Installed packages
 │   └── pyvenv.cfg          # Which Python the venv was built from
 ├── src/
-│   └── bp_report/          # The package (see Package layout)
+│   └── bp_report/          # The import package
 │       ├── __init__.py
 │       ├── cli.py
 │       └── ...
@@ -29,33 +29,36 @@ bp-report/
 
 ### What uv manages
 
-| File              | Purpose                                                                | Committed |
-| :---------------- | :--------------------------------------------------------------------- | :-------- |
-| `pyproject.toml`  | Project metadata, dependencies, the `bp` command and the build backend | Yes       |
-| `uv.lock`         | Exact versions of every dependency, including indirect ones            | Yes       |
-| `.python-version` | Python version of the project                                          | Yes       |
-| `.venv/`          | Virtual environment with Python, the dependencies and **bp** itself    | No        |
+| File              | Purpose                                                                 | Committed |
+| :---------------- | :---------------------------------------------------------------------- | :-------- |
+| `pyproject.toml`  | Project metadata, dependencies, the `bp` command, and tool config       | Yes       |
+| `uv.lock`         | Exact versions of every dependency, including indirect ones             | Yes       |
+| `.python-version` | Python version of the project                                           | Yes       |
+| `.venv/`          | Virtual environment with Python, the dependencies, and **bp** itself    | No        |
 
-- **Requirements and versions**: `pyproject.toml` says what the project needs (e.g. `pandas>=3.1.2`), and `uv.lock` records what was actually installed. Committing the lock file gives **_the same versions on every machine_**.
+- **Requirements and versions**: `pyproject.toml` declares what the project needs (e.g. `pandas>=3.1.2`), and `uv.lock` records what was actually installed. Committing the lock file gives **_the same versions on every machine_**.
 - **Disposable venv**: `.venv/` can be deleted at any time; `uv sync` rebuilds it from the lock file.
-- **Dependency groups**: `[dependency-groups] dev` holds tools that are only needed for development (the code tools **yapf**, **Ruff** and **Pyright**, the test runner **pytest**, and **spyder-kernels** for data analysis, see "Data analysis with JupyterLab and Spyder"). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
+- **Dependency groups**: `[dependency-groups] dev` holds tools needed only for development (**yapf**, **Ruff**, **Pyright**, **pytest**, and **spyder-kernels**; see [Data analysis with JupyterLab and Spyder](#data-analysis-with-jupyterlab-and-spyder)). `uv sync` installs them by default, and `uv sync --no-dev` leaves them out.
 
-#### pyproject.toml
+### Inside `pyproject.toml`
 
-The project definition. `uv add` and `uv remove` edit the `dependencies` list, so the file rarely needs editing by hand.
+`uv add` and `uv remove` update the `dependencies` list automatically, so the file rarely needs editing by hand (the `[tool.*]` sections below it configure yapf, Ruff, Pyright, and pytest):
 
 ```toml
 [project]
 name = "bp-report"                       # Project name; the package is bp_report
-version = "0.1.0"
-description = "Import Omron blood pressure exports and generate PDF reports"
+version = "0.0.6"
+description = "Blood pressure report generator"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.15"
 dependencies = [                         # Needed to run bp
     "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
     "openpyxl>=3.1.5",
     "pandas>=3.1.2",
+    "platformdirs>=4.14.10",
     "python-dotenv>=1.2.4",
+    "rich>=15.0.0",
 ]
 
 [project.scripts]
@@ -69,79 +72,121 @@ build-backend = "uv_build"
 dev = [                                  # Development tools only
     "pandas-stubs>=3.1.2.261202",
     "pyright>=1.1.414",
+    "pytest>=9.2.0",
     "ruff>=0.17.7",
     "spyder-kernels>=3.1.7",
     "yapf>=0.43.0",
 ]
 ```
 
+### Why `src/bp_report/`
+
+Each folder level solves a different problem:
+
+- **`src/`** keeps the raw code off Python's default search path. Python searches the current folder first, so a top-level `bp_report/` gets imported straight from disk instead of from `.venv`, hiding packaging mistakes until someone installs the project elsewhere.
+- **`bp_report/`** is the installed Python package (using `_` instead of `-` because Python names can't contain hyphens). Having a real package avoids the usual import headaches—every module and test uses clean imports like `from bp_report import stats` instead of fragile relative paths or `sys.path` tweaks—and avoids naming the package `src`, which would clash with other projects.
+
 ### Why a uv project instead of a script
 
-A standalone `script.py` (run with `python script.py`) is fine for a quick job. Once it needs third-party packages, you either rely on whatever is installed globally or juggle separate tools (such as **venv**, **virtualenv**, **pip-tools**, **Poetry** or **Pipenv**). A **uv** project handles all of this explicitly in one tool:
+A standalone `script.py` (run with `python script.py`) is fine for a quick job. Once it needs third-party packages, you either rely on whatever is installed globally or juggle separate tools (**venv**, **virtualenv**, **pip-tools**, **Poetry**, or **Pipenv**). A **uv** project handles all of this explicitly in one tool:
 
 - **One-command setup**: `uv sync` installs the right Python and all dependencies, so a new machine is ready in seconds.
 - **Same versions everywhere**: the lock file pins every package, so code that works today still works next year and on another computer.
-- **Isolated**: packages live in the project's `.venv/`, not in the system Python. Upgrading one project can't break another one or the system's own tools.
+- **Isolated**: packages live in the project's `.venv/`, not in the system Python, so upgrading one project can't break another or the system's tools.
 - **No manual activation**: `uv run` syncs and uses the project environment automatically, so **_no forgotten or stale venvs_**.
-- **A real CLI**: Run `bp` directly with subcommands and `--help` instead of `python path/to/script.py`.
+- **A real CLI**: run `bp` directly with subcommands and `--help` instead of `python path/to/script.py`.
 - **Room to grow**: the code is split into modules that import each other (`from bp_report import stats`), which works reliably only in an installed package.
 
 Running a module file directly (`python src/bp_report/cli.py`) therefore doesn't work: system Python lacks the dependencies, and internal imports will fail.
 
 ## Running and installing bp
 
-**bp** runs in the project environment in `.venv/`, which **uv** creates and keeps up to date. There is no need to activate it: `uv run` uses it for every command.
+**bp** runs in the project environment in `.venv/`, which **uv** creates and keeps up to date. You can either invoke commands via `uv run`, activate `.venv` in your shell, or install `bp` globally as a **uv tool**.
 
 ### Setting up the environment
 
-The only requirement is **uv** (see [Installing uv](https://docs.astral.sh/uv/getting-started/installation/)). If the Python version set in `.python-version` is missing, uv downloads it.
+The only requirement is **uv** (see [Installing uv](https://docs.astral.sh/uv/getting-started/installation/)). If the Python version set in `.python-version` is missing, **uv** downloads it automatically.
 
 ```bash
 # 1. Go to the repository folder
 cd bp-report
 
-# 2. Create .env, then set BP_HOME in it to the data folder
+# 2. Create .env, then set BP_HOME in it to an existing data folder
 cp .env.example .env
 
-# 3. Create .venv with Python, the dependencies, the dev tools and bp itself
+# 3. Create .venv with Python, dependencies, dev tools, and bp itself
 uv sync
 
-# 4. Check that it runs
+# 4. Check that it runs (uses synthetic data, no BP_HOME needed)
 uv run bp --help
+uv run bp --demo stats
 ```
 
-`uv sync` installs the exact versions from `uv.lock`, so every machine gets the same environment. After pulling changes there is no need to rerun it: `uv run` syncs `.venv` before every run.
+`uv sync` installs the exact versions from `uv.lock`, so every machine gets the same environment. After pulling changes there is no need to rerun it when using `uv run`, because `uv run` syncs `.venv` before every run.
 
 > [!warning]
-> After moving or renaming the repo folder, recreate the venv. The scripts in `.venv/bin/` start with the absolute path of the old interpreter, so commands like `uv run pyright` fail with **No such file or directory**. `uv sync` alone doesn't fix this, because it skips packages that are already installed.
+> After moving or renaming the repository folder, recreate `.venv/`. The scripts in `.venv/bin/` embed the absolute path of the old interpreter, so commands like `uv run pyright` fail with **No such file or directory**, and `uv sync` alone skips already-installed packages.
 >
 > ```bash
 > rm -rf .venv && uv sync
 > ```
 >
-> A global **bp** tool needs a reinstall too (see "Installing bp as a global tool").
+> A global **bp** tool needs a reinstall too (see [Installing bp as a global tool](#installing-bp-as-a-global-tool)).
 
 ### Running bp in the project environment
 
-Ways to run **bp** in the project environment:
+With `uv run` (no shell activation needed; syncs `.venv` automatically):
 
 ```bash
-# Run the command (preferred)
+# Run against synthetic demo data (preferred during development)
+uv run bp --demo stats
+
+# Run against BP_HOME
 uv run bp stats
 
-# Run the module, e.g. under a debugger
+# Run the module directly, e.g. under a debugger (.vscode/launch.json uses this)
 uv run python -m bp_report.cli stats
 
 # Open a Python shell with the project environment
 uv run python
 ```
 
+To avoid typing `uv run` before every command, activate `.venv` in your shell so `bp`, `pytest`, `ruff`, `pyright`, and `python` resolve directly from `.venv/bin/`:
+
+```bash
+# Linux / macOS (leave with `deactivate`)
+source .venv/bin/activate
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+
+# Then run commands directly
+bp --demo stats
+pytest -x
+```
+
+- **Automatic activation**: a shell hook such as **direnv** (a local `.envrc` containing `source .venv/bin/activate`, kept globally ignored in Git) or a shell `cd` hook can activate `.venv` automatically when you enter the repository and deactivate it when you leave.
+- **Syncing manually**: activating `.venv` bypasses `uv run`, so run `uv sync` yourself after pulling changes that touch `pyproject.toml` or `uv.lock`.
+
 > [!tip]
-> `uv sync` installs **bp** into `.venv` as an **editable install**: the venv points to `src/` instead of holding a copy. Code changes take effect on the next run, without reinstalling.
+> `uv sync` installs **bp** into `.venv` as an **editable install**: the venv points to `src/` instead of holding a copy, so code changes take effect on the next run without reinstalling.
+
+### From the `bp` command to `cli.main()`
+
+The `bp` command is declared in `pyproject.toml`:
+
+```toml
+[project.scripts]
+bp = "bp_report.cli:main"
+```
+
+1. `uv sync` installs the package and generates the launcher `.venv/bin/bp`.
+2. Running `bp` executes `from bp_report.cli import main` and calls `main()`.
+3. `main()` parses arguments with the **argparse** parser from `cli_args.py`, resolves the data folder via `datadir.py`, and dispatches to the matching `cmd_*` function (see [Code guide](code-guide.md) for how the modules work together).
 
 ### Installing bp as a global tool
 
-To run `bp` from any folder without `uv run`, install it as a **uv tool**, the uv counterpart of **pipx**:
+To run `bp` from any folder without `uv run` or an active `.venv`, install it as a **uv tool** (the **uv** counterpart of **pipx**):
 
 ```bash
 uv tool install --editable .
@@ -149,24 +194,24 @@ uv tool install --editable .
 
 The install does three things:
 
-1. Creates a separate environment under `~/.local/share/uv/tools/bp-report/`, with its own Python and the dependencies from `pyproject.toml`, without the `dev` group.
-2. Links that environment to the repo's `src/` folder instead of copying the code (that's what `--editable` means).
+1. Creates a separate environment under `~/.local/share/uv/tools/bp-report/`, with its own Python and the runtime dependencies from `pyproject.toml` (without the `dev` group).
+2. Links that environment to the repo's `src/` folder instead of copying the code (`--editable`).
 3. Puts a `bp` launcher into `~/.local/bin/`.
 
-Because of the link, the tool always runs the current code in the repo. Whether a change needs a reinstall depends on what it touches:
+Because of the editable link, the tool always runs the current code in the repo. Whether a change needs a reinstall depends on what it touches (inside the repo, `uv run bp` needs none of this because it syncs `.venv` before every run):
 
-| Change                                         | Reinstall | Why                                                  |
-| :--------------------------------------------- | :-------- | :--------------------------------------------------- |
-| Edit or add a module in `src/bp_report/`       | No        | The tool reads the code from `src/` on every run     |
-| Edit `.env`                                    | No        | It is read on every run                              |
-| Add or remove a dependency                     | Yes       | The tool environment has its own packages            |
-| Upgrade Python or the packages                 | Yes       | The tool environment has its own Python and packages |
-| Add or rename a command in `[project.scripts]` | Yes       | The launchers are created at install time            |
-| Move or rename the repo folder                 | Yes       | The link points to the old path                      |
-| Bump the version                               | Yes       | The version is recorded at install time              |
+| Change                                         | Reinstall | Why                                                   |
+| :--------------------------------------------- | :-------- | :---------------------------------------------------- |
+| Edit or add a module in `src/bp_report/`       | No        | The tool reads the code from `src/` on every run      |
+| Edit `.env`                                    | No        | It is read on every run                               |
+| Add or remove a dependency                     | Yes       | The tool environment has its own packages             |
+| Upgrade Python or packages                     | Yes       | The tool environment has its own Python and packages  |
+| Add or rename a command in `[project.scripts]` | Yes       | Launchers are created at install time                 |
+| Move or rename the repo folder                 | Yes       | The editable link points to the old path              |
+| Bump the version                               | Yes       | The version metadata is recorded at install time      |
 
 ```bash
-# Reinstall after a dependency or command change
+# Reinstall after a dependency, Python, version, or command change
 uv tool install --editable --reinstall .
 
 # Show installed tools, or remove bp
@@ -175,63 +220,122 @@ uv tool uninstall bp-report
 ```
 
 > [!note]
-> Keep the install **_editable_** to use the repo's `.env`. `datadir.py` finds it relative to its own file, two folders up from `src/bp_report/`. A regular install copies the code into the tool environment, where there is no repo `.env`; it falls back to `.env` in the user config folder (see [Setting BP_HOME](../README.md#setting-bp_home)).
+> Keep the install **_editable_** if you rely on the repo's `.env`. `datadir.py` looks for it two folders above `src/bp_report/`; a non-editable install copies the code into the tool environment, where no repo `.env` exists, so it falls back to `.env` in the user config folder (see [Setting BP_HOME](../README.md#setting-bp_home)).
 
-> [!note]
-> Inside the repo, `uv run bp` needs none of this: it syncs `.venv` with `pyproject.toml` before every run.
+## Checking and formatting code
 
-### Data analysis with JupyterLab and Spyder
+Three development tools keep the code clean and consistent without running it: a **formatter** (**yapf**) and two **static-analysis** tools (**Ruff** and **Pyright**). All three are configured in `pyproject.toml` and installed via the `dev` dependency group:
 
-**JupyterLab** and **Spyder** are useful for questions the `bp` commands don't answer, e.g. morning vs evening readings, the effect of a medication change, or trying out a new statistic before it goes into `stats.py`.
+| Tool        | Job                                                                                      | Config section   |
+| :---------- | :--------------------------------------------------------------------------------------- | :--------------- |
+| **yapf**    | **Formatter**: rewrites layout (line breaks, indentation, spacing)                       | `[tool.yapf]`    |
+| **Ruff**    | **Linter**: finds unused imports, undefined names, and common bug patterns               | `[tool.ruff]`    |
+| **Pyright** | **Type checker**: finds values of the wrong type, e.g. `None` where a `str` is required  | `[tool.pyright]` |
 
-Both split into an **app** (the user interface) and a **kernel** (the Python process that runs the code). Only the kernel belongs in the project:
+### Running the tools
 
-| Part               | Installed                  | Why                                                                                           |
-| :----------------- | :------------------------- | :-------------------------------------------------------------------------------------------- |
-| **JupyterLab**     | Globally, as a **uv tool** | Large, not needed to run **bp**, and one install serves every project                         |
-| **Spyder**         | Globally, from the distro  | A Qt desktop app: the distro package brings a menu entry, the system theme and system updates |
-| **spyder-kernels** | In `.venv`, `dev` group    | Runs the code with the project's `pandas` and `bp_report`; pulls in **ipykernel** for Jupyter |
-
-The settings of both apps live in the home folder (`~/.jupyter`, `~/.config/spyder-py3`), wherever the app is installed. A uv tool gets its own environment in `~/.local/share/uv/tools/` and puts its commands into `~/.local/bin/`.
+Format first so the linter and type checker inspect the final layout:
 
 ```bash
-# 1. Install the apps globally
-uv tool install jupyterlab
-sudo zypper install spyder
+# 1. Format one file: preview, then apply
+uv run yapf --diff src/bp_report/cli.py
+uv run yapf --in-place src/bp_report/cli.py
 
-# 2. Register .venv as a Jupyter kernel named bp-report (once)
-uv run python -m ipykernel install --user --name bp-report --display-name "bp-report"
+# 2. Lint
+uv run ruff check src/bp_report/cli.py
 
-# 3. Start JupyterLab and pick the bp-report kernel
-jupyter-lab
+# 3. Check types
+uv run pyright src/bp_report/cli.py
 ```
 
-> [!note]
-> The apps may run on an older Python than the project. The kernel is a separate process that runs `.venv/bin/python`, so only the Spyder and **spyder-kernels** versions must match.
+For the whole codebase:
+
+```bash
+uv run yapf --diff --recursive src/
+uv run yapf --in-place --recursive src/
+uv run ruff check src tests
+uv run pyright
+```
+
+`uv run pyright` without a path checks both `src/` and `tests/`.
 
 > [!tip]
-> A uv tool exposes only the commands of the package it is named after. JupyterLab provides `jupyter-lab`, but not `jupyter`, which comes from **jupyter-core**. To get `jupyter` too, install with `uv tool install jupyterlab --with-executables-from jupyter-core`.
+> Join commands with `;` to see lint and type errors together in one run:
+>
+> ```bash
+> uv run ruff check src tests; uv run pyright
+> # Or target a single file
+> f=src/bp_report/cli.py; uv run ruff check "$f"; uv run pyright "$f"
+> ```
 
-In **Spyder**, set **Preferences → Python interpreter** to `.venv/bin/python` of the repo.
+More **Ruff** commands:
 
-For a one-off session without a global install, `uv run --with jupyterlab jupyter lab` adds JupyterLab to a temporary environment on top of `.venv`, without touching `pyproject.toml`.
+| Command                               | Purpose                                                 |
+| :------------------------------------ | :------------------------------------------------------ |
+| `uv run ruff check --fix src/`        | Fix issues Ruff can fix automatically (e.g. imports)    |
+| `uv run ruff check --statistics src/` | Count issues per rule                                   |
+| `uv run ruff rule B905`               | Explain a rule by its code                              |
+
+### What the configuration does
+
+- **yapf**: PEP 8 style with an 88-character line limit and closing brackets on their own line. `[tool.yapf]` takes precedence over a personal yapf config, so formatting matches across machines.
+- **Ruff**: default rules (`E4`, `E7`, `E9`, `F`) plus **Bugbear** (`B`, likely bugs), import sorting (`I`), and syntax upgrades (`UP`) targeting the Python version in `requires-python` (`>=3.15`).
+- **Pyright**: `basic` checking mode against `.venv`. **Pylance** in **VS Code** is built on Pyright and reads `[tool.pyright]`, though by default Pylance checks **_only files open in the editor_**—run `uv run pyright` to check all modules. **pandas-stubs** provides pandas type definitions so pandas code doesn't produce false errors.
 
 > [!warning]
-> Notebooks store their outputs, tables and plots included, inside the `.ipynb` file. Keep them in the data folder (e.g. `BP_HOME/notebooks/`), **_never in the repository_**.
+> Don't use `ruff format` or **black**. They **_undo the yapf layout_** (putting every argument on its own line and rewriting `#---` dividers).
 
-> [!note]
-> **spyder-kernels** must match the Spyder version (Spyder 6 needs spyder-kernels 3). The registered Jupyter kernel points to the absolute path of `.venv/bin/python`, so register it again after moving the repo folder.
+## Testing
+
+The test suite uses **pytest** (configured in `[tool.pytest.ini_options]` with `testpaths = ["tests"]` and `-ra` to summarize non-passing tests). Tests verify behavior and results—averages, parsing, merging, CLI flags, and exports—while PDF visual layout is checked by eye.
+
+```bash
+# Run all tests; -v lists every test, -x stops at the first failure
+uv run pytest
+uv run pytest -v
+uv run pytest -x
+
+# Run one file, or only tests matching a keyword
+uv run pytest tests/test_data.py
+uv run pytest -k merge
+```
+
+### Test files
+
+| File               | Kind        | What it checks                                                                        |
+| :----------------- | :---------- | :------------------------------------------------------------------------------------ |
+| `conftest.py`      | Setup       | Points `BP_HOME` at a throwaway temporary folder for the whole run and cleans it up   |
+| `test_stats.py`    | Unit tests  | Daily and period averages, percentiles, days over the limit, half-up rounding         |
+| `test_data.py`     | Unit tests  | Header/date/time/flag parsing, plausibility, merging, manual dedup, backups, archive  |
+| `test_datadir.py`  | Unit tests  | Data folder resolution from `BP_HOME` or cache, missing/unset folder, file paths      |
+| `test_cli_args.py` | Unit tests  | Loose date argument parsing and rejection of invalid inputs                           |
+| `test_export.py`   | Unit tests  | Stats export period tables and XLSX percent formatting                                |
+| `test_cli.py`      | Smoke tests | End-to-end `bp` commands on demo data, `bp add`, stats exports, and `--demo` rebuilds |
+
+- **Unit tests** call one function with hand-made rows so every expected value can be verified on paper; they finish in under a second.
+- **Smoke tests** run the real `bp` CLI in a subprocess on synthetic data from `demo.py`; they take a few seconds, mostly starting Python and rendering PDFs.
+
+> [!important]
+> Tests **_never touch real health data_**: `conftest.py` overrides `BP_HOME` with a temporary folder for the whole run (printed in the pytest header), and smoke tests pass their own temporary folder to each command.
+
+### Writing tests
+
+- Write expected values as literals worked out by hand, never computed with the code under test.
+- Use `@pytest.mark.parametrize` to test many inputs with one test function, and the `tmp_path` fixture for tests that write files.
+- When intentionally changing a formula or rule, update the affected expected values in the same commit.
+
+## Versioning and upgrades
 
 ### Bumping the version
 
-The version lives in one place: `version` in `pyproject.toml`. `bp --version` reads it from the installed package metadata, so there is **_no version string in the code_** to update.
+The version lives in one place: `version` in `pyproject.toml`. `bp --version` reads it from installed package metadata (`importlib.metadata.version`), so there is **_no version string in the code_** to update.
 
 The version follows **semantic versioning** (`MAJOR.MINOR.PATCH`):
 
 | Bump    | When                                         | Example       |
 | :------ | :------------------------------------------- | :------------ |
-| `patch` | Bug fixes and small changes                  | 0.0.1 → 0.0.2 |
-| `minor` | New features or commands                     | 0.0.2 → 0.1.0 |
+| `patch` | Bug fixes and small changes                  | 0.0.6 → 0.0.7 |
+| `minor` | New features or commands                     | 0.0.6 → 0.1.0 |
 | `major` | Changes that break existing data or commands | 0.1.0 → 1.0.0 |
 
 ```bash
@@ -243,16 +347,12 @@ uv version --bump patch
 
 # 3. Check that bp reports it
 uv run bp --version
-```
 
-Commit `pyproject.toml` and `uv.lock` together with the changes the bump belongs to. Then tag the commit and push both.
-
-```bash
-# 4. Commit the bump with its change
+# 4. Commit pyproject.toml and uv.lock with the changes the bump belongs to
 git add pyproject.toml uv.lock
 git commit -m "Bump version"
 
-# 5. Tag the commit with the new version, e.g. v0.1.0
+# 5. Tag the commit with the new version, e.g. v0.0.7
 git tag -a "v$(uv version --short)" -m "Version $(uv version --short)"
 
 # 6. Push the commit and its tag
@@ -261,7 +361,7 @@ git push --follow-tags
 
 ### Upgrading Python and packages
 
-An upgrade touches up to three project files, and **uv** edits only some of them by itself:
+An upgrade touches up to three project files, and **uv** edits only some of them automatically:
 
 | Upgrade                                    | Command                                           | Changes                                        |
 | :----------------------------------------- | :------------------------------------------------ | :--------------------------------------------- |
@@ -270,66 +370,55 @@ An upgrade touches up to three project files, and **uv** edits only some of them
 | Packages                                   | `uv sync --upgrade`                               | `uv.lock` and `.venv`, not `pyproject.toml`    |
 | Minimum version of a package               | `uv add NAME` again                               | `pyproject.toml` and `uv.lock`                 |
 
-#### Where versions are recorded
+Where versions are recorded:
 
-- **Requirements** in `pyproject.toml`: the lowest package versions **bp** needs (`pandas>=3.1.2`) and the Python versions it supports (`requires-python`). They are limits, not the installed versions.
-- **Exact versions** in `uv.lock`: one version of every package, including indirect ones, picked within those limits. `uv sync` installs exactly these.
-- **Python version** in `.python-version`: the interpreter `.venv` is built from. It must satisfy `requires-python`.
+- **Requirements** in `pyproject.toml`: the lowest package versions **bp** needs (`pandas>=3.1.2`) and supported Python versions (`requires-python`). These are lower bounds, not the installed versions.
+- **Exact versions** in `uv.lock`: one pinned version of every package, including indirect dependencies, chosen within those bounds. `uv sync` installs exactly these.
+- **Python version** in `.python-version`: the interpreter `.venv` is built from; it must satisfy `requires-python`.
 
-#### What a package upgrade changes
+What a package upgrade changes:
 
-`uv sync --upgrade` picks the newest versions the requirements allow and writes them **_only to `uv.lock`_**, then syncs `.venv`. `pyproject.toml` stays as it is:
+- `uv sync --upgrade` selects the newest allowed versions and updates **_only `uv.lock` and `.venv`_**, leaving `pyproject.toml` untouched.
+- The `uv.lock` diff is easy to review and undo (`git restore uv.lock && uv sync`).
+- Keeping old lower bounds in `pyproject.toml` is harmless because `uv.lock` controls what is installed; raise a minimum with `uv add NAME` only when **bp** starts relying on a newer feature.
+- Because requirements have no upper bounds, an upgrade can cross a major version (e.g. pandas 3 → 4). Preview with `uv lock --upgrade --dry-run` and check release notes before applying.
 
-- **Reviewable**: the `uv.lock` diff shows every version that changed, and committing it gives every machine the same upgrade.
-- **Easy to undo**: `git restore uv.lock && uv sync` brings back the previous versions.
-- **Old minimums stay**: `pyproject.toml` still says `pandas>=3.1.2` after the lock moved to a newer pandas. This is harmless, because the lock decides what is installed. Raise a minimum only when **bp** starts to need a newer feature: `uv add NAME` again writes the locked version as the new minimum.
-- **No upper limits**: the requirements have only lower bounds, so an upgrade can jump to a new major version (e.g. pandas 3 → 4). Preview it with `uv lock --upgrade --dry-run` and read the release notes of major jumps.
+What a Python upgrade changes:
 
-#### What a Python upgrade changes
-
-- **Patch release**: `uv python upgrade 3.15` installs the newest 3.15.x in uv's own Python folder. `.venv` links to uv's `cpython-3.15` folder, not to one patch release, so it uses the new patch **_without a rebuild_**.
-- **Minor release**: `uv python pin 3.16` writes `.python-version`, and the next `uv sync` rebuilds `.venv` with the new interpreter. Raise `requires-python` by hand at the same time:
-  - **Ruff** takes its target Python from `requires-python`, so its `UP` rules allow the new syntax only after the raise.
-  - `uv.lock` holds package files for every Python that `requires-python` allows. Raising it drops the files for older versions and shrinks the lock.
-  - Code that uses new syntax can't be installed on an older Python by mistake.
+- **Patch release**: `uv python upgrade 3.15` installs the newest `3.15.x` in uv's Python directory. `.venv` links to `cpython-3.15`, not a specific patch, so it picks up the new patch **_without a rebuild_**.
+- **Minor release**: `uv python pin 3.16` updates `.python-version`, and the next `uv sync` rebuilds `.venv` on the new interpreter. Raise `requires-python` in `pyproject.toml` at the same time so Ruff enables new `UP` syntax rules, `uv.lock` drops wheels for older Pythons, and new syntax can't be installed on an older interpreter.
 
 > [!warning]
-> A new Python minor release works only once every package offers a **wheel** (prebuilt package) for it. Without one, uv builds the package from source, which is slow and often fails. Check before pinning; the command prints an error if a wheel is missing:
->
-> ```bash
-> uv pip compile pyproject.toml --group dev --python-version 3.16 --only-binary :all: > /dev/null
-> ```
+> A new Python minor release works smoothly only once every dependency publishes a **wheel** (prebuilt binary) for it; otherwise **uv** builds from source, which is slow and often fails. Pass `--no-build` to fail fast if any wheel is missing.
 
-#### Upgrade steps
+Typical upgrade sequence:
 
 ```bash
-# 1. Preview the package upgrades without changing anything
-uv lock --upgrade --dry-run
+# 1. Preview package upgrades (for a new Python minor release, add --python 3.16 --no-build)
+uv sync --upgrade --dry-run
+uv sync --python 3.16 --upgrade --no-build --dry-run
 
-# 2. New Python minor release only: check that every package has a wheel for it
-uv pip compile pyproject.toml --group dev --python-version 3.16 --only-binary :all: > /dev/null
-
-# 3. New Python minor release only: pin it, then raise requires-python in pyproject.toml
+# 2. New Python minor release only: pin it, then raise requires-python in pyproject.toml
 uv python pin 3.16
 
-# 4. Upgrade the packages in uv.lock and rebuild .venv
-uv sync --upgrade
+# 3. Upgrade packages in uv.lock and rebuild .venv
+uv sync --upgrade --no-build
 
-# 5. Check the code and run bp
-uv run ruff check src && uv run pyright && uv run bp --help
+# 4. Run lint, type checks, tests, and a CLI check
+uv run ruff check src tests && uv run pyright && uv run pytest && uv run bp --help
 ```
 
-A global **bp** tool needs a reinstall after an upgrade (see "Installing bp as a global tool").
+A global **bp** tool needs a reinstall after an upgrade (see [Installing bp as a global tool](#installing-bp-as-a-global-tool)).
 
-### uv command reference
+## uv command reference
 
-#### Project and environment
+### Project and environment
 
 | Command                   | Purpose                                                                              |
 | :------------------------ | :----------------------------------------------------------------------------------- |
 | `uv init --package NAME`  | Create a new project with the src layout                                             |
-| `uv sync [--no-dev]`      | Create or update `.venv` to match `uv.lock`, excl. development tools with `--no-dev` |
-| `uv run <CMD>`            | Run command in the project environment                                               |
+| `uv sync [--no-dev]`      | Create or update `.venv` to match `uv.lock`, excluding dev tools with `--no-dev`     |
+| `uv run <CMD>`            | Run a command in the project environment                                             |
 | `uv run python`           | Open a Python shell in the project environment                                       |
 | `uv python list`          | Show installed and available Python versions                                         |
 | `uv python install 3.15`  | Install another Python version                                                       |
@@ -339,164 +428,69 @@ A global **bp** tool needs a reinstall after an upgrade (see "Installing bp as a
 | `uv version [--short]`    | Show the project version                                                             |
 | `uv version --bump patch` | Bump the version (`major`, `minor`, `patch`)                                         |
 
-#### Packages
+### Packages
 
 | Command                          | Purpose                                                                                  |
 | :------------------------------- | :--------------------------------------------------------------------------------------- |
-| `uv add NAME`                    | Add a dependency to `pyproject.toml`, lock and install it                                |
+| `uv add NAME`                    | Add a dependency to `pyproject.toml`, lock, and install it                               |
 | `uv add --dev NAME`              | Add a development-only dependency                                                        |
 | `uv remove NAME`                 | Remove a dependency                                                                      |
-| `uv lock --upgrade --dry-run`    | Show which dependencies an upgrade would change                                          |
-| `uv lock --upgrade`              | Upgrade all dependencies to the newest allowed versions                                  |
+| `uv lock --upgrade --dry-run`    | Preview which dependencies an upgrade would change                                       |
+| `uv lock --upgrade`              | Upgrade all dependencies in `uv.lock` to the newest allowed versions                     |
 | `uv lock --upgrade-package NAME` | Upgrade one dependency                                                                   |
 | `uv sync --upgrade`              | Upgrade all dependencies and sync `.venv` in one step                                    |
 | `uv tree`                        | Show the dependency tree                                                                 |
-| `uv tree --outdated --depth 1`   | Show which direct dependencies have newer versions e.g. `pandas v3.1.2 (latest: v3.2.0)` |
-| `uv pip list`                    | List the packages installed in `.venv` with their versions                               |
+| `uv tree --outdated --depth 1`   | Show outdated direct dependencies, e.g. `pandas v3.1.2 (latest: v3.2.0)`                 |
+| `uv pip list`                    | List packages installed in `.venv` with their versions                                   |
 | `uv pip show NAME`               | Show one installed package: version, location, requirements                              |
-| `uv pip check`                   | Check that the installed packages are compatible                                         |
+| `uv pip check`                   | Check that installed packages are compatible                                             |
 
-The commands work on two different things:
+The commands act on two different layers:
 
-- **Project files**: `uv add`, `uv remove` and `uv lock` change `pyproject.toml` and `uv.lock`; `uv sync` then makes `.venv` match them.
-- **Installed packages**: the `uv pip` commands look at what is **_actually installed_** in `.venv`, whatever the project files say.
+- **Project files**: `uv add`, `uv remove`, and `uv lock` edit `pyproject.toml` and `uv.lock`; `uv sync` then makes `.venv` match them.
+- **Installed packages**: `uv pip` commands inspect what is **_actually installed_** in `.venv`, whatever the project files say.
 
 > [!warning]
 > Add packages with `uv add`, not `uv pip install`. `uv pip install` changes only `.venv`, so the next `uv sync` removes the package again.
 
-## Checking and formatting code
+## Data analysis with JupyterLab and Spyder
 
-Three development tools keep the code consistent and catch mistakes. They use **static analysis**: they read the source code without running it. All three are configured in `pyproject.toml`:
+**JupyterLab** and **Spyder** are useful for questions the `bp` commands don't answer—such as morning vs. evening readings, the effect of a medication change, or prototyping a new statistic before adding it to `stats.py`.
 
-| Tool        | Job                                                                                     | Config section   |
-| :---------- | :-------------------------------------------------------------------------------------- | :--------------- |
-| **yapf**    | **Formatter**: rewrites the layout (line breaks, indentation, spacing)                  | `[tool.yapf]`    |
-| **Ruff**    | **Linter**: finds unused imports, undefined names and common bug patterns               | `[tool.ruff]`    |
-| **Pyright** | **Type checker**: finds values of the wrong type, e.g. `None` where a `str` is required | `[tool.pyright]` |
+Both split into an **app** (the UI) and a **kernel** (the Python process running the code). Only the kernel belongs in the project, while settings for both apps live in your home folder (`~/.jupyter`, `~/.config/spyder-py3`):
 
-All three are in the `dev` dependency group, so `uv sync` installs them and `uv run` runs them from `.venv`.
-
-### Running the tools
-
-Run them in this order: format first, so the linter and the type checker see the final code.
+| Part               | Installed                  | Why                                                                                            |
+| :----------------- | :------------------------- | :--------------------------------------------------------------------------------------------- |
+| **JupyterLab**     | Globally, as a **uv tool** | Large, not needed to run **bp**, and one install serves every project                          |
+| **Spyder**         | Globally, from the distro  | A Qt desktop app: the distro package brings a menu entry, system theme, and system updates     |
+| **spyder-kernels** | In `.venv`, `dev` group    | Runs code with the project's `pandas` and `bp_report`; pulls in **ipykernel** for Jupyter      |
 
 ```bash
-# 1. Format: preview the changes, then apply them
-uv run yapf --diff src/bp_report/cli.py
-uv run yapf --in-place src/bp_report/cli.py
-
-# 2. Lint
-uv run ruff check src/bp_report/cli.py
-
-# 3. Check types
-uv run pyright src/bp_report/cli.py
+# Install both apps globally (zypper example is openSUSE)
+uv tool install jupyterlab
+sudo zypper install spyder
 ```
 
-For the whole package, pass the folder instead of a file. **yapf** also needs `--recursive`:
+### JupyterLab notes
+
+Register `.venv` as a Jupyter kernel once, then launch **JupyterLab** and select the `bp-report` kernel:
 
 ```bash
-uv run yapf --diff --recursive src/
-uv run yapf --in-place --recursive src/
-uv run ruff check src/
-uv run pyright src/
+# 1. Register .venv as a Jupyter kernel (once)
+uv run python -m ipykernel install --user --name bp-report --display-name "bp-report"
+
+# 2. Start JupyterLab and pick the bp-report kernel
+jupyter-lab
 ```
 
-> [!tip]
-> Join commands with `;` to run every tool and see all problems at once:
->
-> ```bash
-> uv run ruff check src/; uv run pyright src/
-> # Or specify a particular file
-> f=src/; uv run ruff check "$f"; uv run pyright "$f"
-> ```
-
-More **Ruff** commands:
-
-| Command                               | Purpose                                                 |
-| :------------------------------------ | :------------------------------------------------------ |
-| `uv run ruff check --fix src/`        | Fix the issues Ruff can fix itself, e.g. unused imports |
-| `uv run ruff check --statistics src/` | Count the issues per rule                               |
-| `uv run ruff rule B905`               | Explain a rule by its code                              |
-
-### What the configuration does
-
-- **yapf**: PEP 8 style with 88 columns and closing brackets on their own line. The project's `[tool.yapf]` takes precedence over a personal yapf style file, so the code is formatted the same way on every machine.
-- **Ruff**: Ruff's default rules (syntax errors, unused and undefined names) plus **Bugbear** (`B`, likely bugs), import sorting (`I`) and syntax upgrades for Python 3.13 (`UP`).
-- **Pyright**: the `basic` checking level, using the packages in `.venv`. **Pylance**, the Python extension in **VS Code**, is built on Pyright and reads the same section, so the editor and the command line report the same problems. **pandas-stubs** gives Pyright the pandas types; without it, most pandas code shows false errors.
+- **Moved repository**: the registered kernel stores the absolute path of `.venv/bin/python`, so re-run step 1 after moving or renaming the repo folder.
+- **Extra `jupyter` command**: a uv tool exposes only its own package's executables (`jupyter-lab`, not `jupyter` from **jupyter-core**). Install with `uv tool install jupyterlab --with-executables-from jupyter-core` if you also want `jupyter`.
+- **One-off session without global install**: `uv run --with jupyterlab jupyter lab` adds JupyterLab to a temporary environment on top of `.venv` without changing `pyproject.toml`.
 
 > [!warning]
-> Don't use `ruff format`. It formats like **black** and would **_undo the yapf layout_**, e.g. by putting every argument on its own line.
+> Notebooks store their outputs—including tables and plots—inside the `.ipynb` file. Keep them in the data folder (e.g. `BP_HOME/notebooks/`), **_never in the repository_**.
 
-> [!note]
-> By default, Pylance checks **_only the files open in the editor_**. Run `uv run pyright src/` to see the problems in all modules.
+### Spyder notes
 
-## Testing
-
-The tests use **pytest** and live in `tests/`. They check results, not looks: averages, parsing and merging are compared with expected values, while the PDF layout is checked by eye.
-
-```bash
-# Run all tests; -v lists every test, -x stops at the first failure
-uv run pytest
-uv run pytest -v
-uv run pytest -x
-
-# Run one file, or only the tests whose names contain a word
-uv run pytest tests/test_data.py
-uv run pytest -k merge
-```
-
-### Test files
-
-| File              | Kind        | What it checks                                                          |
-| :---------------- | :---------- | :---------------------------------------------------------------------- |
-| `conftest.py`     | Setup       | Points `BP_HOME` at a temporary folder for the whole run                |
-| `test_stats.py`   | Unit tests  | Daily and period averages, percentiles, days over the limit             |
-| `test_data.py`    | Unit tests  | Header, date, time and flag parsing, plausibility, merging, master file |
-| `test_datadir.py` | Unit tests  | Data folder from `BP_HOME` or the cache, missing or unset folder, paths |
-| `test_cli.py`     | Smoke tests | Every `bp` command on the demo data folder, `--demo` rebuilds           |
-
-- **Unit tests** call one function with a few hand-made rows, so every expected value can be checked on paper. They run in under a second.
-- **Smoke tests** run the real `bp` command in its own process on synthetic data from `demo.py`. They take a few seconds, mostly for starting Python and drawing the PDFs.
-
-> [!important]
-> Tests **_never use the real data folder_**: `conftest.py` points `BP_HOME` at a temporary folder for the whole run, and the smoke tests pass their own temporary folder to every command. The header of each run shows the folder in use.
-
-### Writing tests
-
-- Write expected values in the test as literals worked out by hand, never computed with the code under test.
-- Use `@pytest.mark.parametrize` for the same check on many inputs, and the `tmp_path` fixture for a test that writes files.
-- After an intended change to a formula or rule, update the affected expected values in the same commit.
-
-## Package layout
-
-### Why src/bp_report/
-
-The code lives two folders deep, and each folder has its own job:
-
-- **`bp_report/`** is the **import package**: its name is what code imports (`from bp_report import stats`).\
-  It is the project name `bp-report` with `-` replaced by `_`, because Python names can't contain `-`. The **uv_build** backend looks for the package under exactly this name.
-- **`src/`** keeps the package **_off the import path_** of the repo root. Python can import `bp_report` only from the install in `.venv`, so the code always runs the way the `bp` command runs it, never from a stray folder by accident.
-
-> [!note]
-> **Why not a flat `bp_report/` or a bare `src/`?**
->
-> A flat `bp_report/` in the repo root (the "flat layout") works too, but Python then imports it straight from the current folder, which can hide packaging mistakes until the code runs somewhere else.
->
-> A bare `src/` with the modules directly inside makes `src` the package name: imports would read `from src import stats`, and the installed package would be called `src`, clashing with any other project that does the same.
-
-> [!tip]
-> The **src layout** pays off once a `tests/` suite is added next to `src/`: tests import the installed `bp_report`, exactly as the `bp` command does. They can point `BP_HOME` at a temporary data folder, because an environment variable wins over `.env`.
-
-### From the bp command to cli.main()
-
-The `bp` command is declared in `pyproject.toml`:
-
-```toml
-[project.scripts]
-bp = "bp_report.cli:main"
-```
-
-1. `uv sync` installs the project and generates a small launcher, `.venv/bin/bp`.
-2. The launcher runs `from bp_report.cli import main` and calls `main()`.
-3. `main()` parses the arguments with the **argparse** parser from `cli_args.py` and calls the matching `cmd_*` function.
-4. Each `cmd_*` function calls the modules that do the work.
+- **Interpreter setup**: point **Preferences → Python interpreter** to `.venv/bin/python` inside the repository (update it again if you move or rename the repo folder).
+- **Version matching**: **Spyder** can run on an older Python than `.venv` because the kernel runs in a separate process; only the **Spyder** and **spyder-kernels** major versions must match (Spyder 6 needs `spyder-kernels` 3).

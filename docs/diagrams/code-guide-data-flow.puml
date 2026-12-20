@@ -1,0 +1,42 @@
+@startuml
+!include _style.iuml
+
+package "1. Collect readings" {
+    file "**Device exports**\nOMRON connect & compatible files\ndata/inbox/*.csv, *.xlsx" as Inbox
+    rectangle "**Manual entry**\nTyped directly in the terminal\noptional: PULSE, -d, -t" as Manual $OK
+    rectangle "**Normalize & merge** (data.py)\nload_export · normalize · merge · drop_manual_duplicates" as Data
+
+    Inbox --> Data : bp import
+    Manual --> Data : bp add SYS/DIA
+}
+
+package "2. Data store (BP_HOME env var · outside repo)" {
+    file "**Daily backups**\nBackups of master table\ndata/backups/" as Backups
+    file "**Master table**\nAll processed readings\ndata/bp.csv" as Master
+    file "**Archive & journal**\nAlready imported files & manual log\ndata/imported/ (+ manual.csv)" as Archive
+
+    Backups <. Master : daily backup\n(backup_master)
+}
+
+package "3. Analyze & report (read-only)" {
+    rectangle "**Daily & period averages** (stats.py)\ndaily_means · monthly_means · summarize" as Stats
+
+    rectangle "**Terminal** (console.py)\nOverview dashboard & period tables\ndashboard · daily_view · period_view" as Terminal $OK
+    file "**Spreadsheets** (export.py)\nExported CSV or XLSX stats\nreports/BP_stats_*" as Export
+    file "**Report PDF** (report.py)\nShort-term · charts & daily table\nreports/BP_report_*.pdf" as Report
+    file "**Trend PDF** (trend.py)\nLong-term · multi-year trend\nreports/BP_trend_*.pdf" as Trend
+
+    Stats --> Terminal : bp stats
+    Stats --> Export : bp stats\n~--csv / ~--xlsx
+    Stats --> Report : bp report
+    Stats --> Trend : bp trend
+}
+
+file "**Patient profile**\nprofile.toml · optional PDF header\n(report.load_profile)" as Profile
+
+Data --> Master : atomic write\n(write_master)
+Data ..> Archive : archive / log\n(archive)
+Master --> Stats : read\n(read_master)
+Report <.. Profile
+Trend <.. Profile
+@enduml

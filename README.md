@@ -11,6 +11,12 @@ The free PDF reports from the **OMRON connect** app are impractical for reviewin
 
 **bp** turns your raw exports into concise, print-friendly reports with fixed scales, period summaries, and long-term trends—**_locally, offline, and free_**.
 
+## How it works
+
+**bp** merges exports and manual readings into one master table (`data/bp.csv`) inside your `BP_HOME` data folder, then reads it to produce terminal summaries, spreadsheet exports, and printable PDF reports:
+
+![How bp works](docs/images/readme-overview.svg)
+
 ## Installation
 
 **bp** requires **uv** (see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)) and **Git** (unless you download a ZIP archive; see [Run from a clone](#run-from-a-clone)). You don't need Python pre-installed: **uv** fetches the required Python version and creates an isolated environment automatically.
