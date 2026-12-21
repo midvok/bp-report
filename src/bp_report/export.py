@@ -32,11 +32,9 @@ def daily_table(daily: pd.DataFrame) -> pd.DataFrame:
 
 
 #------------------------------------------------------------------------------
-# - Periods without readings are left out, like in the terminal.
-# - start and end are the calendar bounds of the period, so a spreadsheet can
-#   sort, filter and chart by real dates.
-# - Shares of high days stay fractions (0-1), as spreadsheets expect for
-#   percent cells.
+# - Gaps: drop empty periods, matching the terminal view.
+# - Bounds: include calendar start/end dates for spreadsheet sorting and charts.
+# - Shares: keep high-day shares as 0–1 fractions for Excel percent cells.
 #------------------------------------------------------------------------------
 def period_table(daily: pd.DataFrame, freq: str) -> pd.DataFrame:
     """
@@ -62,12 +60,19 @@ def period_table(daily: pd.DataFrame, freq: str) -> pd.DataFrame:
 
 
 #------------------------------------------------------------------------------
-# - Dates become real date cells, so Excel can sort, filter and chart them.
-# - Columns are widened to fit the dates, which Excel would show as ####.
-# - Shares get a percent format, so Excel shows 0.5 as 50%.
+# - Dates: write real Excel date cells so spreadsheets can sort and chart them.
+# - Widths: pad columns to at least 12 chars so Excel never shows "####".
+# - Percent: apply PERCENT_FORMAT to share columns (0.5 -> 50%).
 #------------------------------------------------------------------------------
 def write_xlsx(table: pd.DataFrame, path: Path, sheet: str) -> None:
-    """Write a table to an XLSX file with date cells and a frozen header row."""
+    """
+    Write a table to an XLSX file with date cells and a frozen header row.
+
+    Args:
+        table: Export table from daily_table() or period_table().
+        path:  Destination .xlsx file.
+        sheet: Worksheet name.
+    """
     dates = [col for col in ("date", "start", "end") if col in table]
     table = table.assign(**{col: pd.to_datetime(table[col]).dt.date for col in dates})
 

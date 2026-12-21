@@ -132,7 +132,6 @@ def test_inbox_warning(tmp_path: Path) -> None:
     assert result.stderr == (
         f"WARNING: {len(demo.EXPORTS)} un-imported files in {inbox}\n"
         "         Run `bp import` to merge the inbox.\n"
-        "\n"
     )
 
 
@@ -180,6 +179,32 @@ def test_add_backs_up_master(tmp_path: Path) -> None:
     assert len(data.read_master(backup)) == 1  # bp.csv before the second add
 
 
+def test_import_output(tmp_path: Path) -> None:
+    demo.create(tmp_path)
+    result = bp(tmp_path, "import")
+
+    assert result.returncode == 0, result.stderr
+    assert "Importing: Your Requested OMRON Report" in result.stdout
+    assert "WARNING: 1 implausible reading skipped" in result.stdout
+    assert "SYS < 60 (60–300)" in result.stdout
+    assert f"Archived to {(tmp_path / 'data' / 'imported').resolve()}" in result.stdout
+    assert "to master table:" in result.stdout
+    assert str((tmp_path / "data" / "bp.csv").resolve()) in result.stdout
+
+
+def test_import_invalid_file_leaves_master_untouched(tmp_path: Path) -> None:
+    broken = tmp_path / "broken-export.csv"
+    broken.write_text("date,sys\n2026-12-14,132\n")
+
+    result = bp(tmp_path, "import", str(broken))
+
+    assert result.returncode == 0, result.stderr
+    assert "Importing: broken-export.csv" in result.stdout
+    assert "WARNING: Skipped" in result.stdout
+    assert f"Left in {broken.resolve()}" in result.stdout
+    assert not (tmp_path / "data" / "bp.csv").exists()
+
+
 def test_import_replaces_manual_copy(tmp_path: Path) -> None:
     bp(tmp_path, "add", "132/84", "72", "-d", "2026-12-15", "-t", "07:32")
 
@@ -188,7 +213,7 @@ def test_import_replaces_manual_copy(tmp_path: Path) -> None:
     result = bp(tmp_path, "import", str(export))
 
     assert result.returncode == 0, result.stderr
-    assert "1 manual readings replaced" in result.stderr
+    assert "1 manual reading replaced" in result.stdout
     master = data.read_master(tmp_path / "data" / "bp.csv")
     assert master["time"].tolist() == ["07:30"]
 

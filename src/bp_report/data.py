@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pandas as pd
 
+#------------------------------------------------------------------------------
+# CONSTANTS
+#------------------------------------------------------------------------------
 # Master columns and their dtypes; Int64 allows missing values
 DTYPES = {
     "date": "string",
@@ -81,6 +84,9 @@ MATCH_MINUTES = 60
 BACKUP_KEEP = 30
 
 
+#------------------------------------------------------------------------------
+# PARSING & VALIDATION
+#------------------------------------------------------------------------------
 def header_key(col: object) -> str:
     """Normalize a header for matching: no unit, lowercase, "_" for spaces."""
     base = str(col).split(" (")[0].strip().lower()
@@ -94,11 +100,9 @@ def clean_text(col: pd.Series) -> pd.Series:
 
 
 #------------------------------------------------------------------------------
-# - ISO dates are parsed first, because day-first parsing would read
-#   "2026-12-05" as 12 May.
-# - Text that starts like an ISO date is never reread day first, so a typo
-#   such as "2026-13-01" stays unreadable instead of becoming 13 January.
-# - Other numeric dates are read day first ("5.12.2026" is 5 December).
+# - ISO first: day-first parsing would misread "2026-12-05" as 12 May.
+# - ISO guard: mask "YYYY-*" before fallback so "2026-13-01" stays NA.
+# - Fallback: parse non-ISO numeric dates day-first ("5.12.2026" -> Dec 5).
 #------------------------------------------------------------------------------
 def parse_date(col: pd.Series) -> pd.Series:
     """
@@ -166,6 +170,36 @@ def implausible(df: pd.DataFrame) -> pd.Series:
     return bad.fillna(False).astype(bool)
 
 
+#------------------------------------------------------------------------------
+# - Bounds: reuse LIMITS so skip messages stay in sync with implausible().
+# - Order: report SYS <= DIA only when both are in range (avoids 13/84 noise).
+#------------------------------------------------------------------------------
+def implausible_reason(row: pd.Series) -> str:
+    """Return a short explanation of why a row failed implausible()."""
+    labels = {"sys": "SYS", "dia": "DIA", "pulse": "pulse"}
+    reasons: list[str] = []
+    range_bad = set()
+
+    for col, (low, high) in LIMITS.items():
+        if pd.isna(row[col]):
+            continue
+
+        value = int(row[col])
+        if value < low:
+            reasons.append(f"{labels[col]} < {low} ({low}–{high})")
+            range_bad.add(col)
+        elif value > high:
+            reasons.append(f"{labels[col]} > {high} ({low}–{high})")
+            range_bad.add(col)
+
+    both_in_range = not ({"sys", "dia"} & range_bad)
+    if (both_in_range and pd.notna(row["sys"]) and pd.notna(row["dia"])
+            and int(row["sys"]) <= int(row["dia"])):
+        reasons.append("SYS ≤ DIA")
+
+    return ", ".join(reasons)
+
+
 def default_source(df: pd.DataFrame) -> pd.Series:
     """Return "omron" for rows from an OMRON device, "legacy" for all others."""
     device = df.get("device", pd.Series(pd.NA, index=df.index, dtype="string"))
@@ -174,16 +208,12 @@ def default_source(df: pd.DataFrame) -> pd.Series:
 
 
 #------------------------------------------------------------------------------
-# - Headers are matched without case and unit, so "Systolic (mmHg)",
-#   "SYSTOLIC" and "systolic" are the same column; unknown ones are ignored.
-# - Date may be text ("05 Dec 2026"), a date, or a full timestamp, so only its
-#   date part is kept and the time always comes from the time column.
-# - Times are cut to HH:MM, so CSV and XLSX copies of a reading match exactly.
-# - A missing flag column leaves the flag unknown; an empty flag cell means 0.
-# - Rows without a source cell take --source, else "omron" for OMRON devices
-#   and "legacy" for all others.
-# - Rows without date, SYS or DIA are dropped; implausible rows are returned
-#   apart, so the caller can report them.
+# IMPORT & NORMALIZATION
+#------------------------------------------------------------------------------
+# - Headers: map via header_key() and ignore unknown columns.
+# - Flags: missing column stays NA (unknown); empty cell in column becomes 0.
+# - Source: file `source` column > `source` arg > default_source().
+# - Filtering: drop incomplete rows; split implausible rows for reporting.
 #------------------------------------------------------------------------------
 def normalize(
     raw: pd.DataFrame, source: str | None
@@ -262,7 +292,7 @@ def load_export(path: Path, source: str | None) -> tuple[pd.DataFrame, pd.DataFr
     if path.suffix.lower() == ".csv":
         raw = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
     else:
-        # Omron exports keep readings in "BP Readings"; others use sheet one
+        # OMRON exports keep readings in "BP Readings"; others use sheet one
         with pd.ExcelFile(path) as book:
             sheet = "BP Readings" if "BP Readings" in book.sheet_names else 0
             raw = pd.read_excel(book, sheet_name=sheet)
@@ -270,6 +300,9 @@ def load_export(path: Path, source: str | None) -> tuple[pd.DataFrame, pd.DataFr
     return normalize(raw, source)
 
 
+#------------------------------------------------------------------------------
+# MASTER TABLE & MERGING
+#------------------------------------------------------------------------------
 def read_master(path: Path) -> pd.DataFrame:
     """Read bp.csv, or return an empty master table if it doesn't exist yet."""
     if not path.exists():
@@ -291,11 +324,9 @@ def write_master(df: pd.DataFrame, path: Path) -> None:
 
 
 #------------------------------------------------------------------------------
-# - A reading is identified by date, time, SYS and DIA, so overlapping imports
-#   are counted once.
-# - On duplicates, a copy with a pulse beats one without (exports beat legacy
-#   rows); otherwise the newly imported copy wins, so re-imports update the
-#   device and flags of existing rows.
+# - Key: deduplicate on KEY (date, time, sys, dia) for safe overlapping runs.
+# - Precedence: copy with pulse wins (exports beat legacy); else newest wins
+#   so re-imports refresh device and flags.
 #------------------------------------------------------------------------------
 def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """
@@ -305,7 +336,7 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         master: Current master table.
         new:    Normalized readings to add.
     Returns:
-        A tuple of (merged table, newest reading first, number of new rows).
+        A tuple of (merged table newest-first, number of new rows).
     """
     # Sort rows with a pulse last, keeping file order otherwise, then keep the last
     combined = pd.concat([master, new], ignore_index=True)
@@ -319,10 +350,9 @@ def merge(master: pd.DataFrame, new: pd.DataFrame) -> tuple[pd.DataFrame, int]:
 
 
 #------------------------------------------------------------------------------
-# - A manual reading duplicates an imported one on the same day with the same
-#   SYS and DIA, within MATCH_MINUTES or with either time unknown.
-# - If both have a pulse, it must match too.
-# - The imported copy always wins, so the result doesn't depend on file order.
+# - Match: same date, SYS, DIA, within MATCH_MINUTES (or either time unknown),
+#   and matching pulse when both have one.
+# - Precedence: imported always wins, so result is independent of file order.
 #------------------------------------------------------------------------------
 def drop_manual_duplicates(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
@@ -352,9 +382,10 @@ def drop_manual_duplicates(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame
 
 
 #------------------------------------------------------------------------------
-# - Keep one copy per day: the state before the day's first change, so a diff
-#   against bp.csv shows everything changed since.
-# - Copy the bytes, so even a broken bp.csv is backed up as it is.
+# BACKUP & ARCHIVE
+#------------------------------------------------------------------------------
+# - Daily snapshot: keep the state before the day's first edit for easy diffs.
+# - Raw copy: copy bytes as is so even a corrupted bp.csv is preserved.
 #------------------------------------------------------------------------------
 def backup_master(path: Path, folder: Path) -> None:
     """Copy bp.csv to the backups folder, once a day, and prune old copies."""
@@ -371,7 +402,16 @@ def backup_master(path: Path, folder: Path) -> None:
 
 
 def archive(path: Path, readings: pd.DataFrame, folder: Path) -> Path:
-    """Move an imported file to the archive folder, named by dates and source."""
+    """
+    Move an imported file to the archive folder, named by date range and source.
+
+    Args:
+        path:     Imported file to move.
+        readings: Normalized readings loaded from the file.
+        folder:   Archive directory (data/imported/).
+    Returns:
+        Destination path of the archived file.
+    """
     folder.mkdir(parents=True, exist_ok=True)
 
     # Use the source as a file name suffix; "mixed" if the file has several

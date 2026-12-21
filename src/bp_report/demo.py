@@ -40,6 +40,9 @@ import pandas as pd
 
 from bp_report import data
 
+#------------------------------------------------------------------------------
+# CONSTANTS
+#------------------------------------------------------------------------------
 SEED = 42
 YEARS = 8  # Length of the demo range, ending yesterday
 OMRON_MONTHS = 48  # Older readings are legacy rows: date and values only
@@ -97,16 +100,17 @@ device = "OMRON Complete"
 """
 
 
+#------------------------------------------------------------------------------
+# SYNTHETIC DATA
+#------------------------------------------------------------------------------
 def months_ago(end: pd.Timestamp, months: int) -> pd.Timestamp:
     """Return the day the given number of months before end."""
     return end - pd.DateOffset(months=months)
 
 
 #------------------------------------------------------------------------------
-# - SYS and DIA follow COURSE; winter adds up to 4 / 2.5 mmHg and summer takes
-#   it off, and smoothed noise makes some weeks run higher than others.
-# - Spread grows by 1 for every 25 mmHg of SYS above SPREAD_FROM, so high
-#   periods scatter about twice as much (wider 25–75 % band).
+# - Signal: interpolate COURSE, add +/-4/2.5 mmHg seasonality and 14-day noise.
+# - Spread: scale scatter up above SPREAD_FROM (+1 per 25 mmHg SYS).
 #------------------------------------------------------------------------------
 def daily_levels(rng: np.random.Generator, days: pd.DatetimeIndex) -> pd.DataFrame:
     """
@@ -156,9 +160,8 @@ def measured(rng: np.random.Generator, days: pd.DatetimeIndex) -> np.ndarray:
 
 
 #------------------------------------------------------------------------------
-# - Without hours, the readings are legacy rows: no time, pulse, device or
-#   flags, as typed from paper notes.
-# - With hours, they look like OMRON readings at a random minute within them.
+# - Legacy (hours=None): date, SYS, DIA only (no time, pulse, device, flags).
+# - OMRON (hours set): add random time in range, pulse, device, and flags.
 #------------------------------------------------------------------------------
 def sample(
     rng: np.random.Generator,
@@ -202,10 +205,8 @@ def sample(
 
 
 #------------------------------------------------------------------------------
-# - Each measured day gets its own variation on top of its level, scaled by
-#   its spread, so daily averages scatter like real ones.
-# - OMRON days have a morning reading (90 %) and an evening one (60 %), at
-#   least one of them; mornings run 3 mmHg higher than the day.
+# - Variation: add per-day noise scaled by spread so daily averages scatter.
+# - Schedule: OMRON days get morning (90%, +3 mmHg) and/or evening (60%, -2).
 #------------------------------------------------------------------------------
 def readings(
     rng: np.random.Generator, levels: pd.DataFrame, omron_start: pd.Timestamp
@@ -230,6 +231,9 @@ def readings(
     )
 
 
+#------------------------------------------------------------------------------
+# EXPORT & BUILD
+#------------------------------------------------------------------------------
 def omron_export(rows: pd.DataFrame) -> pd.DataFrame:
     """Convert readings to the headers and spelling of an OMRON connect export."""
     export = rows.assign(
@@ -243,10 +247,8 @@ def omron_export(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 #------------------------------------------------------------------------------
-# - Refuses a folder with files in it, so real data is never overwritten.
-# - The CSV export gets one broken reading (SYS 13), which bp import skips
-#   with a warning.
-# - The XLSX export stores dates as Excel date cells, not as text.
+# - Broken row: inject one SYS=13 reading into the CSV so bp import warns.
+# - XLSX dates: store Date as real Excel date cells, not text.
 #------------------------------------------------------------------------------
 def create(home: Path, seed: int = SEED, end: date | None = None) -> None:
     """

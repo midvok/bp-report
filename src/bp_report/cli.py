@@ -14,36 +14,41 @@ Usage:
     bp demo
 
 Options:
-    -h, --help     Show help
+    -h, --help     Show this help
     -V, --version  Show the version
-    --demo         Use the demo data folder instead of BP_HOME
+    --demo         Use the demo data folder instead of `BP_HOME`
 
 Commands:
-    import  Merge CSV or XLSX files, e.g. Omron exports, into `bp.csv`
+    import  Merge CSV or XLSX files, e.g. OMRON exports, into `bp.csv`
     add     Add one reading by hand
-    stats   Show statistics in terminal, or export them to CSV or XLSX
+    stats   Show statistics in the terminal, or export to CSV or XLSX
     report  Create a PDF report for a period (default: last 90 days)
     trend   Create a PDF report of the long-term trend
     demo    Reset the demo data folder with fresh synthetic readings
 
 Examples:
-    bp import
-    bp stats -M --last 12
-    bp report -n 30
-    bp trend --from 2023
-    bp stats --demo
+    bp import                     # Import all files from data/inbox/
+    bp add 132/84 72              # Add one reading with pulse, dated now
+    bp stats                      # Print the terminal dashboard
+    bp stats -M --last 12 --xlsx  # Export last 12 months to XLSX
+    bp report --last 90           # Write a 90-day PDF visit report
+    bp trend --from 2023          # Write a long-term trend PDF from 2023
 
 Run `bp COMMAND -h` for help on a command.
-Data is read from and saved to the folder set by `BP_HOME` (see `.env.example`).
+Data is read from and saved to `BP_HOME` (environment variable or `.env`).
 The file formats are specified in `docs/data-format.md`.
 """
 
 import shutil
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
+from rich.style import Style
+from rich.text import Text
 
 from bp_report import console, data, demo, export, report, stats, trend
 from bp_report import messages as msg
@@ -51,109 +56,210 @@ from bp_report.cli_args import REPORT_DAYS, build_parser
 from bp_report.datadir import DataDir, DataDirError
 
 
+@dataclass
+class ImportEntry:
+    """Result of loading and archiving one import file."""
+    path: Path
+    archived: bool
+    readings: pd.DataFrame | None = None
+    rejected: pd.DataFrame | None = None
+    added: int = 0
+    error: str | None = None
+    target: Path | None = None
+
+
 #------------------------------------------------------------------------------
 # HELPERS
 #------------------------------------------------------------------------------
-def open_data_dir(must_exist: bool = True) -> DataDir:
-    """Return the data folder from BP_HOME, or exit with an error."""
-    try:
-        return DataDir.from_env(must_exist)
-    except DataDirError as err:
-        msg.die(str(err))
+def file_link(path: Path, color: str | None = None) -> Text:
+    """Return a clickable resolved path, optionally colored."""
+    resolved = path.resolve()
+    return Text(str(resolved), style=Style(color=color, link=resolved.as_uri()))
 
 
-#------------------------------------------------------------------------------
-# - The demo folder is in the user cache, so it never needs BP_HOME or .env,
-#   and demo commands never touch real data.
-# - The folder belongs to bp, so a rebuild deletes it whole.
-# - A folder without bp.csv counts as missing, so a broken build is redone.
-# - Notes go to stderr, so stdout stays clean for the report paths.
-#------------------------------------------------------------------------------
-def open_demo_dir(rebuild: bool = False) -> DataDir:
-    """Return the demo folder, built if missing or if asked to rebuild."""
-    folder = DataDir.demo()
-    if folder.master.is_file() and not rebuild:
-        return folder
+def plural(count: int, noun: str) -> str:
+    """Format a count with its singular or plural noun."""
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
-    shutil.rmtree(folder.root, ignore_errors=True)
-    demo.create(folder.root)
-    msg.success(f"Demo data written to {folder.root}")
-    return folder
+
+def warn_inbox(folder: DataDir, import_cmd: str) -> None:
+    """Warn if import files are still waiting in the inbox."""
+    waiting = folder.inbox_files()
+    if not waiting:
+        return
+
+    count = plural(len(waiting), "un-imported file")
+    msg.warning(
+        f"{count} in {folder.inbox.resolve()}",
+        hint=f"Run `{import_cmd}` to merge the inbox.",
+    )
 
 
 #------------------------------------------------------------------------------
 # CMD IMPORT
 #------------------------------------------------------------------------------
-# - All files are loaded and merged before anything is written or moved, so a
-#   crash aborts the run without changing bp.csv or the inbox.
-# - Files that don't match the import format are skipped with a warning and
-#   stay where they are.
-# - Implausible readings are listed on stderr; the rest of the file is merged.
-# - Manual readings that an imported reading covers are dropped and listed.
-# - bp.csv is backed up once a day before it changes.
-# - Imported files are moved to the archive, except those already in it, so a
-#   rebuild from the archive keeps its file names.
+# - Atomicity: load and merge all files in memory before writing or moving.
+# - Errors: skip invalid files in place; leave bp.csv untouched if none load.
+# - Archive: keep files already in data/imported/ as is (for rebuilds).
+# - Output: print after archiving so each file shows its final archive path.
 #------------------------------------------------------------------------------
 def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
-    """Merge the given import files (or the inbox) into bp.csv."""
+    """
+    Merge import files into bp.csv, archive them, and print a summary.
+
+    Args:
+        folder: Data folder containing bp.csv, inbox, archive, and backups.
+        files:  Files to import; an empty list imports all files in inbox.
+        source: Fallback source label for rows without one, or None for auto.
+    """
     if not files:
         folder.inbox.mkdir(parents=True, exist_ok=True)
         files = folder.inbox_files()
 
         if not files:
-            print(f"Nothing to import in {folder.inbox}")
+            console.OUT.print(
+                Text.assemble("Nothing to import in ", file_link(folder.inbox)),
+                soft_wrap=True,
+            )
             return
 
     # 1. Load and merge every file in memory, each file once
     files = list({p.resolve(): p for p in files}.values())
     master = data.read_master(folder.master)
-    loaded = []
+    entries: list[ImportEntry] = []
+    loaded: list[ImportEntry] = []
+    total_added = 0
+
     for path in files:
         archived = path.resolve().is_relative_to(folder.imported.resolve())
         file_source = source or (data.archive_label(path) if archived else None)
+        entry = ImportEntry(path=path, archived=archived)
+        entries.append(entry)
 
         try:
             readings, rejected = data.load_export(path, file_source)
         except ValueError as err:
-            msg.warning(f"Skipped {path.name}: {err}")
+            entry.error = str(err)
             continue
 
         master, added = data.merge(master, readings)
-        loaded.append((path, readings, archived))
-        print(f"{path.name}: {len(readings)} readings, {added} new")
-
-        if not rejected.empty:
-            msg.warning(f"{len(rejected)} implausible readings skipped:")
-            cols = ["date", "time", "sys", "dia", "pulse"]
-            print(rejected[cols].to_string(index=False), file=sys.stderr)
+        entry.readings = readings
+        entry.rejected = rejected
+        entry.added = added
+        total_added += added
+        loaded.append(entry)
 
     # 2. Drop manual copies of imported readings, back up, then save
-    master, dropped = data.drop_manual_duplicates(master)
-    if not dropped.empty:
-        msg.warning(f"{len(dropped)} manual readings replaced by imported ones:")
-        cols = ["date", "time", "sys", "dia", "pulse"]
-        print(dropped[cols].to_string(index=False), file=sys.stderr)
+    dropped = pd.DataFrame()
+    if loaded:
+        master, dropped = data.drop_manual_duplicates(master)
+        data.backup_master(folder.master, folder.backups)
+        data.write_master(master, folder.master)
 
-    data.backup_master(folder.master, folder.backups)
-    data.write_master(master, folder.master)
-    print(f"bp.csv: {len(master)} readings")
+        # 3. Move the files to the archive, unless they are already in it
+        for entry in loaded:
+            if entry.archived or entry.readings is None:
+                entry.target = entry.path
+            else:
+                entry.target = data.archive(entry.path, entry.readings, folder.imported)
 
-    # 3. Move the files to the archive, unless they are already in it
-    for path, readings, archived in loaded:
-        if not archived:
-            target = data.archive(path, readings, folder.imported)
-            print(f"  -> {target.relative_to(folder.root)}")
+    # 4. Print per-file results and the master table summary
+    for i, entry in enumerate(entries):
+        if i:
+            console.OUT.print()
+
+        console.OUT.print(f"Importing: {entry.path.name}")
+        if entry.error is not None or entry.readings is None or entry.target is None:
+            console.OUT.print(
+                Text(f"  WARNING: Skipped ({entry.error})", style="yellow"),
+                soft_wrap=True,
+            )
+            console.OUT.print(
+                Text.assemble("  Left in ", file_link(entry.path)), soft_wrap=True
+            )
+            continue
+
+        console.OUT.print(
+            f"  {plural(len(entry.readings), 'reading')}, {entry.added} new"
+        )
+        if entry.rejected is not None and not entry.rejected.empty:
+            label = plural(len(entry.rejected), "implausible reading")
+            console.OUT.print(Text(f"  WARNING: {label} skipped", style="yellow"))
+            print_reading_rows(entry.rejected, indent="    ", with_reason=True)
+
+        verb = "Kept in" if entry.archived else "Archived to"
+        console.OUT.print(
+            Text.assemble(f"  {verb} ", file_link(entry.target)), soft_wrap=True
+        )
+
+    if loaded:
+        if not dropped.empty:
+            console.OUT.print()
+            label = plural(len(dropped), "manual reading")
+            console.OUT.print(
+                Text(f"WARNING: {label} replaced by import", style="yellow")
+            )
+            print_reading_rows(dropped, indent="  ")
+
+        console.OUT.print()
+        if total_added:
+            count = plural(total_added, "new reading")
+            headline = f"Added {count} ({len(master)} total) to master table:"
+        else:
+            headline = f"No new readings added ({len(master)} total) in master table:"
+
+        console.OUT.print(Text(headline, style="green"))
+        console.OUT.print(
+            Text.assemble(("  ", "green"), file_link(folder.master, color="green")),
+            soft_wrap=True,
+        )
+
+
+def print_reading_rows(
+    rows: pd.DataFrame, indent: str, with_reason: bool = False
+) -> None:
+    """
+    Print skipped or replaced readings in aligned yellow columns.
+
+    Args:
+        rows:        Table of readings in the master schema.
+        indent:      Leading spaces printed before each line.
+        with_reason: Append an implausibility reason column per row.
+    """
+
+    def cell(value: Any) -> str:
+        return "" if pd.isna(value) else str(value)
+
+    headers = ["Date", "Time", "SYS", "DIA", "Pulse"]
+    if with_reason:
+        headers.append("Reason")
+
+    records: list[list[str]] = []
+    for _, row in rows.iterrows():
+        values = [cell(row[col]) for col in ("date", "time", "sys", "dia", "pulse")]
+        if with_reason:
+            values.append(data.implausible_reason(row))
+        records.append(values)
+
+    widths = [max(len(h), *(len(r[i]) for r in records)) for i, h in enumerate(headers)]
+    right = {2, 3, 4}
+
+    def format_row(values: list[str]) -> str:
+        parts = [
+            v.rjust(w) if i in right else v.ljust(w)
+            for i, (v, w) in enumerate(zip(values, widths, strict=True))
+        ]
+        return "  ".join(parts).rstrip()
+
+    for line in [format_row(headers), *(format_row(r) for r in records)]:
+        console.OUT.print(Text(f"{indent}{line}", style="yellow"), soft_wrap=True)
 
 
 #------------------------------------------------------------------------------
 # CMD ADD
 #------------------------------------------------------------------------------
-# - The reading goes through normalize() and merge() like an import, so the
-#   plausibility check and the duplicate rules are the same.
-# - Without a date, the reading is dated now; a date alone leaves the time
-#   unknown rather than inventing one.
-# - The reading is also logged in manual.csv among the imported files, so a
-#   rebuild of bp.csv from them keeps it.
+# - Validation: reuse normalize() and merge() for identical checks and dedup.
+# - Journal: also append to data/imported/manual.csv so rebuilds keep it.
 #------------------------------------------------------------------------------
 def cmd_add(
     folder: DataDir,
@@ -162,7 +268,16 @@ def cmd_add(
     day: str | None,
     clock: str | None,
 ) -> None:
-    """Add one reading to bp.csv, dated now unless a date or time is given."""
+    """
+    Add one manual reading to bp.csv and log it in manual.csv.
+
+    Args:
+        folder:  Data folder containing bp.csv, manual.csv, and backups.
+        reading: (sys, dia) pressure pair in mmHg.
+        pulse:   Optional pulse in bpm.
+        day:     ISO date; defaults to today (and time to now if clock is None).
+        clock:   24-hour HH:MM time; omitted with a date leaves time unknown.
+    """
     now = datetime.now()
     if day is None:
         day = now.date().isoformat()
@@ -207,11 +322,8 @@ def cmd_add(
 #------------------------------------------------------------------------------
 # CMD STATS
 #------------------------------------------------------------------------------
-# - With --last, the start is counted back in calendar units of the view, so
-#   days without readings give fewer rows, and the current period may be
-#   partial.
-# - An export writes the table of the view only; the dashboard mixes several
-#   tables, so it can't be exported.
+# - Rolling window: --last counts back in calendar units of the view, so
+#   missing days shrink the row count and the latest period may be partial.
 #------------------------------------------------------------------------------
 def cmd_stats(
     folder: DataDir,
@@ -221,7 +333,17 @@ def cmd_stats(
     last_n: int | None,
     fmt: str | None,
 ) -> None:
-    """Print the dashboard or the averages of a period, or export the table."""
+    """
+    Print the dashboard or a period table, or export the view to CSV/XLSX.
+
+    Args:
+        folder: Data folder containing bp.csv and reports/.
+        start:  First ISO date (inclusive), or None for the first reading.
+        end:    Last ISO date (inclusive), or None for the last reading.
+        freq:   View alias ("D", "M", "Q", "Y"), or None for dashboard/daily.
+        last_n: Number of trailing units (matching freq, default days).
+        fmt:    Export format ("csv" or "xlsx"), or None for terminal output.
+    """
     master = load_readings(folder)
     if not (start or end or freq or last_n):
         if fmt:
@@ -297,33 +419,48 @@ def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
         msg.die(str(err))
 
 
-def warn_inbox(folder: DataDir, import_cmd: str) -> None:
-    """Warn if import files are still waiting in the inbox."""
-    waiting = folder.inbox_files()
-    if not waiting:
-        return
+#------------------------------------------------------------------------------
+# OPEN DATA DIR (BP_HOME)
+#------------------------------------------------------------------------------
+def open_data_dir(must_exist: bool = True) -> DataDir:
+    """Return the data folder from BP_HOME, or exit with an error."""
+    try:
+        return DataDir.from_env(must_exist)
+    except DataDirError as err:
+        msg.die(str(err))
 
-    noun = "file" if len(waiting) == 1 else "files"
-    msg.warning(
-        f"{len(waiting)} un-imported {noun} in {folder.inbox.resolve()}",
-        hint=f"Run `{import_cmd}` to merge the inbox.",
-    )
 
-    # Keep the warning apart from the command's own output
-    print(file=sys.stderr)
+#------------------------------------------------------------------------------
+# - Missing bp.csv triggers a rebuild to recover from incomplete builds.
+# - Rebuild wipes the whole demo folder (owned by bp in the user cache).
+#------------------------------------------------------------------------------
+def open_demo_dir(rebuild: bool = False) -> DataDir:
+    """
+    Return the demo data folder, building it if missing or requested.
+
+    Args:
+        rebuild: Delete and recreate the folder even if it already exists.
+    Returns:
+        The demo data folder.
+    """
+    folder = DataDir.demo()
+    if folder.master.is_file() and not rebuild:
+        return folder
+
+    shutil.rmtree(folder.root, ignore_errors=True)
+    demo.create(folder.root)
+    msg.success(f"Demo data written to {folder.root}")
+    return folder
 
 
 #------------------------------------------------------------------------------
 # ENTRY POINT
 #------------------------------------------------------------------------------
-# - Help, version and argument errors exit inside parse_args(), before the
-#   data folder is looked up, so they work without BP_HOME.
-# - The --demo option works before or after the command.
-# - The data folder is found once here and handed to the command, so no
-#   module keeps it as global state.
+# - Startup: parse_args() handles -h/-V/errors before resolving BP_HOME.
+# - State: resolve DataDir once here and pass it down (no global state).
 #------------------------------------------------------------------------------
 def main() -> None:
-    """Parse the command line and run the chosen command."""
+    """Parse the command line and dispatch to the chosen command."""
     parser = build_parser()
     args = parser.parse_args()
 

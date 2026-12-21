@@ -43,8 +43,8 @@ def monthly_means(daily: pd.DataFrame) -> pd.DataFrame:
 
 
 #------------------------------------------------------------------------------
-# - Every day counts once, whatever the number of readings that day.
-# - A day counts as high for SYS or DIA when its average reaches the limit.
+# - Weighting: every day counts once regardless of readings per day.
+# - High days: a day counts as high once its average reaches HOME_LIMIT.
 #------------------------------------------------------------------------------
 def describe(daily: pd.DataFrame) -> pd.Series:
     """
@@ -70,9 +70,6 @@ def describe(daily: pd.DataFrame) -> pd.Series:
     })
 
 
-#------------------------------------------------------------------------------
-# - Periods without readings are kept as empty rows, so charts show the gap.
-#------------------------------------------------------------------------------
 def summarize(daily: pd.DataFrame, freq: str) -> pd.DataFrame:
     """
     Summarize daily averages per calendar period.
@@ -81,7 +78,8 @@ def summarize(daily: pd.DataFrame, freq: str) -> pd.DataFrame:
         daily: Daily averages (index: date; columns: sys, dia).
         freq:  Pandas period alias, e.g. "Y" for years or "Q" for quarters.
     Returns:
-        A table indexed by period with the columns of describe().
+        A table indexed by period with the columns of describe(); empty periods
+        are kept as NA rows so charts show gaps.
     """
     periods = pd.to_datetime(daily.index).to_period(freq)
     summary = cast(pd.DataFrame, daily.groupby(periods).apply(describe))

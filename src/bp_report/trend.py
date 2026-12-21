@@ -32,6 +32,9 @@ from bp_report.report import (
 )
 from bp_report.stats import round_half_up
 
+#------------------------------------------------------------------------------
+# CONSTANTS
+#------------------------------------------------------------------------------
 A4_LANDSCAPE = (11.69, 8.27)  # Inches
 SPARSE_YEAR_DAYS = 30  # Years with fewer measured days are greyed out
 ROW_HEIGHT = 0.032  # Table row height as a fraction of the page height
@@ -41,6 +44,9 @@ ROW_HEIGHT = 0.032  # Table row height as a fraction of the page height
 YEAR_SHADE_RANGE = {"sys": (120, 150), "dia": (75, 95)}
 
 
+#------------------------------------------------------------------------------
+# CHARTS & TABLE
+#------------------------------------------------------------------------------
 def quarter_centers(quarters: pd.DataFrame) -> pd.DatetimeIndex:
     """Return the middle date of each quarter, used as its x position."""
     index = cast(pd.PeriodIndex, quarters.index)
@@ -48,9 +54,7 @@ def quarter_centers(quarters: pd.DataFrame) -> pd.DatetimeIndex:
 
 
 #------------------------------------------------------------------------------
-# - Each quarter is plotted in its middle, with lines broken at empty quarters.
-# - The shaded band spans the 25th to 75th percentile of daily averages.
-# - The dashed lines are the hypertension limits 135 (SYS) and 85 (DIA).
+# - Placement: plot each quarter at its midpoint; NA quarters break the line.
 #------------------------------------------------------------------------------
 def draw_trend_chart(ax: Axes, quarters: pd.DataFrame) -> None:
     """Plot quarterly SYS and DIA averages with their percentile 25-75 band."""
@@ -116,9 +120,8 @@ def signed(value: float) -> str:
 
 
 #------------------------------------------------------------------------------
-# - "Change" compares each year with the previous year that has data.
-# - Years with few measured days are printed in grey, as their averages are
-#   less reliable.
+# - Change: compare each year against the previous year with data.
+# - Sparse years: grey out rows with fewer than SPARSE_YEAR_DAYS days.
 #------------------------------------------------------------------------------
 def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
     """Draw the yearly summary table."""
@@ -182,7 +185,6 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
 
 def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> None:
     """Write the patient block on the left and the title on the right."""
-
     who = [("Name:", profile.get("name", "")),
            ("Born:", format_date(str(profile.get("born", "")))),
            ("Device:", profile.get("device", ""))]
@@ -212,8 +214,10 @@ FOOTNOTE = (
 
 
 #------------------------------------------------------------------------------
-# - Page layout uses figure fractions: [left, bottom, width, height].
-# - The coverage strip shares the x axis with the chart, so quarters line up.
+# BUILD TREND
+#------------------------------------------------------------------------------
+# - Layout: add_axes() takes figure fractions (left, bottom, width, height).
+# - Alignment: coverage strip shares x-axis with chart so quarters line up.
 #------------------------------------------------------------------------------
 def build(
     master: pd.DataFrame, first: int | None, last: int | None, folder: DataDir

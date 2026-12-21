@@ -28,6 +28,9 @@ from bp_report import stats
 from bp_report.datadir import DataDir
 from bp_report.stats import round_half_up
 
+#------------------------------------------------------------------------------
+# CONSTANTS & STYLES
+#------------------------------------------------------------------------------
 A4 = (8.27, 11.69)  # Inches, portrait
 FIRST_PAGE_ROWS = 72
 NEXT_PAGE_ROWS = 80
@@ -61,6 +64,9 @@ WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
+#------------------------------------------------------------------------------
+# HELPERS
+#------------------------------------------------------------------------------
 def load_profile(path: Path) -> dict[str, str]:
     """Read profile.toml, or return an empty profile if it doesn't exist."""
     if not path.exists():
@@ -79,10 +85,9 @@ def format_date(iso: str) -> str:
 
 
 #------------------------------------------------------------------------------
-# - The scale is fixed in mmHg (SHADE_RANGE by default), not relative to the
-#   period, so a color always means the same pressure and reports compare.
-# - Values outside the range get the end colors.
-# - Dark cells get white text, so values stay readable on deep red.
+# - Fixed scale: map mmHg via SHADE_RANGE so colors compare across reports.
+# - Clamping: values outside the range clamp to the end colors.
+# - Contrast: switch to white text when cell luminance drops below 0.45.
 #------------------------------------------------------------------------------
 def shade(value: float, col: str,
           scale: dict[str, tuple[int, int]] = SHADE_RANGE) -> tuple[tuple, str]:
@@ -106,8 +111,9 @@ def shade(value: float, col: str,
 
 
 #------------------------------------------------------------------------------
-# - Row height is fixed (based on the page capacity), so short tables don't
-#   stretch over the whole column.
+# TABLES & CHARTS
+#------------------------------------------------------------------------------
+# - Height: fix row height by page capacity so short tables don't stretch.
 #------------------------------------------------------------------------------
 def draw_table(ax: Axes, rows: pd.DataFrame, capacity: int) -> None:
     """
@@ -227,9 +233,7 @@ def style_axes(ax: Axes, daily: pd.DataFrame, title: str) -> None:
 
 
 #------------------------------------------------------------------------------
-# - Use the MONTHS names instead of strftime, which follows the system locale
-#   and has no portable day-without-leading-zero code.
-# - Add the year on a second line under the first tick and where it changes.
+# - Locale: use MONTHS instead of strftime (avoids locale and %-d quirks).
 #------------------------------------------------------------------------------
 class MonthDayFormatter(Formatter):
     """Label date ticks as "Jun 5", with the year where it starts or changes."""
@@ -263,10 +267,9 @@ def draw_daily_chart(ax: Axes, daily: pd.DataFrame) -> None:
 
 
 #------------------------------------------------------------------------------
-# - One bar per month spans DIA -> SYS, with both values at its ends. Unlike
-#   grouped bars cut off at 60 mmHg, it doesn't suggest bar heights mean much.
-# - The year is shown under the first month and under every January only.
-# - Past 12 months, caps and values shrink so neighboring months don't collide.
+# - Range bars: span DIA -> SYS instead of zero-based bars cut off at 60 mmHg.
+# - Years: show year under the first month and every January only.
+# - Density: shrink caps and labels past 12 months to avoid overlap.
 #------------------------------------------------------------------------------
 def draw_monthly_chart(ax: Axes, daily: pd.DataFrame) -> None:
     """Draw one DIA-SYS range bar per month, with the average values at its ends."""
@@ -345,8 +348,10 @@ def footer(fig: Figure, page: int, total: int) -> None:
 
 
 #------------------------------------------------------------------------------
-# - Page layout uses figure fractions: [left, bottom, width, height].
-# - The daily table runs newest day first, like the Excel report.
+# BUILD REPORT
+#------------------------------------------------------------------------------
+# - Layout: add_axes() takes figure fractions (left, bottom, width, height).
+# - Order: daily table lists newest day first (matching bp.csv).
 #------------------------------------------------------------------------------
 def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
     """

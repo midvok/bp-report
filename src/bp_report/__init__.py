@@ -1,1 +1,1 @@
-"""Import Omron blood pressure exports and generate reports."""
+"""Import blood pressure readings, show statistics, and generate PDF reports."""

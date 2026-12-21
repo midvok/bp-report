@@ -70,7 +70,7 @@ Extra columns from OMRON exports (`Symptoms`, `Consumed`, `TruRead`, `Positionin
 ### Skipped rows and files
 
 - **Incomplete rows**: rows with an empty or unreadable `date`, `sys`, or `dia` are dropped silently.
-- **Implausible rows**: SYS outside 60–300, DIA outside 30–200, pulse outside 30–250, or SYS not above DIA. These are almost always typos, so the row is **_skipped with a warning_** listing it on stderr.
+- **Implausible rows**: SYS outside 60–300, DIA outside 30–200, pulse outside 30–250, or SYS not above DIA. These are almost always typos, so the row is **_skipped with a warning_** listing it with the reason.
 - **Invalid files**: a file missing required columns, with duplicate headers mapping to the same column, with 12-hour times, or with an unknown flag value is **_skipped with a warning_** and stays where it is (not archived).
 
 ### Archiving

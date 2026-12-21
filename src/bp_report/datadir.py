@@ -85,7 +85,7 @@ class DataDir:
 
     @property
     def reports(self) -> Path:
-        """Output folder of the PDF reports."""
+        """Output folder for PDF reports and stats exports."""
         return self.root / "reports"
 
     @property
@@ -101,11 +101,7 @@ class DataDir:
     @classmethod
     def from_env(cls, must_exist: bool = True) -> Self:
         """
-        Return the data folder set by BP_HOME, loading the .env files first.
-
-        Variables already set in the environment take precedence over .env
-        (the default dotenv behavior), allowing tests and commands like
-        `BP_HOME=... bp ...` to override it.
+        Return the data folder set by BP_HOME, loading .env files first.
 
         Args:
             must_exist: Also fail if the folder doesn't exist yet.
@@ -114,7 +110,7 @@ class DataDir:
         Raises:
             DataDirError: If BP_HOME is unset, or the folder is missing.
         """
-        # The repo .env wins: load_dotenv never overrides a variable already set
+        # load_dotenv never overrides existing vars, so env > repo .env > user .env
         load_dotenv(_REPO_ENV_FILE)
         load_dotenv(user_env_file())
 

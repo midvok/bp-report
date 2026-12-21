@@ -168,6 +168,27 @@ def test_implausible(
     assert data.implausible(rows).tolist() == [expected]
 
 
+@pytest.mark.parametrize(
+    ("systolic", "diastolic", "pulse", "expected"),
+    [
+        (13, 84, 83, "SYS < 60 (60–300)"),  # No redundant SYS <= DIA
+        (301, 80, 70, "SYS > 300 (60–300)"),
+        (120, 29, 70, "DIA < 30 (30–200)"),
+        (120, 201, 70, "DIA > 200 (30–200)"),
+        (120, 80, 29, "pulse < 30 (30–250)"),
+        (120, 80, 251, "pulse > 250 (30–250)"),
+        (80, 80, 70, "SYS ≤ DIA"),
+        (80, 90, 70, "SYS ≤ DIA"),
+        (50, 80, 20, "SYS < 60 (60–300), pulse < 30 (30–250)"),
+    ],
+)
+def test_implausible_reason(
+    systolic: int, diastolic: int, pulse: int | None, expected: str
+) -> None:
+    row = master_rows([{"sys": systolic, "dia": diastolic, "pulse": pulse}]).iloc[0]
+    assert data.implausible_reason(row) == expected
+
+
 #------------------------------------------------------------------------------
 # normalize
 #------------------------------------------------------------------------------

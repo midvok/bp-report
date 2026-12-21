@@ -1,5 +1,5 @@
 """
-Build the terminal tables of `bp stats`: the dashboard and the daily view.
+Build the terminal tables of `bp stats`: dashboard, daily, and period views.
 
 Styles use only the 16 standard ANSI colors, so the terminal theme decides how
 they look. SYS and DIA values can be colored by level; all other styles only
@@ -21,6 +21,9 @@ from rich.text import Text
 from bp_report import stats
 from bp_report.stats import HOME_LIMIT, round_half_up
 
+#------------------------------------------------------------------------------
+# CONSTANTS & STYLES
+#------------------------------------------------------------------------------
 # Only the 16 theme colors, and none when piped; numbers aren't auto-highlighted
 OUT = Console(color_system="standard" if sys.stdout.isatty() else None, highlight=False)
 
@@ -58,6 +61,9 @@ PERIOD_TITLES = {"M": "Months", "Q": "Quarters", "Y": "Years"}
 PERIOD_FORMATS = {"M": "%Y-%b", "Q": "%Y-Q%q", "Y": "%Y"}
 
 
+#------------------------------------------------------------------------------
+# FORMATTING HELPERS
+#------------------------------------------------------------------------------
 def to_date(day: object) -> date:
     """Convert a YYYY-MM-DD index label to a date."""
     return date.fromisoformat(str(day))
@@ -73,11 +79,9 @@ def is_sparse(days: float, first: date, last: date) -> bool:
     return days < SPARSE_SHARE * ((last - first).days + 1)
 
 
-#------------------------------------------------------------------------------
-# - Levels use the rounded value, so the color always matches the shown number.
-#------------------------------------------------------------------------------
 def level_value(value: float, col: str, colored: bool) -> tuple[str, str]:
     """Return a rounded SYS or DIA value and its style, for Text.assemble()."""
+    # Classify the rounded value so color always matches the displayed number
     rounded = round_half_up(value)
     if not (colored and LEVEL_COLORS):
         return str(rounded), STYLES["main"]
@@ -151,6 +155,9 @@ def add_summary_row(
     table.add_row(*cells, style=STYLES["meta"] if sparse else None)
 
 
+#------------------------------------------------------------------------------
+# DASHBOARD TABLES
+#------------------------------------------------------------------------------
 def overview(master: pd.DataFrame, daily: pd.DataFrame, file: Path) -> Table:
     """Return the overview of the whole master table: range, counts, flags."""
     first, last = to_date(daily.index[0]), to_date(daily.index[-1])
@@ -198,9 +205,8 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame, file: Path) -> Table:
 
 
 #------------------------------------------------------------------------------
-# - Windows count back from the last reading, not from today, so a pause in
-#   measuring doesn't empty them.
-# - "Change" compares each window with the window of the same length before it.
+# - Anchor: count back from the last reading, not today (pauses stay visible).
+# - Change: compare each window against the equal-length window before it.
 #------------------------------------------------------------------------------
 def recent_table(daily: pd.DataFrame) -> Table:
     """Return the table of the last 90, 30 and 7 days."""
@@ -222,10 +228,9 @@ def recent_table(daily: pd.DataFrame) -> Table:
 
 
 #------------------------------------------------------------------------------
-# - Periods without readings are left out.
-# - "Change" compares each period with the previous one that has data.
-# - Sparseness counts only days within the data range, so a first or current
-#   period that is partly covered isn't dimmed for the missing days.
+# - Gaps: omit periods without readings.
+# - Change: compare each period against the previous non-empty one.
+# - Sparseness: clamp bounds to data range so partial edge periods aren't dim.
 #------------------------------------------------------------------------------
 def add_period_rows(
     table: Table, daily: pd.DataFrame, freq: str, count: int | None = None
@@ -273,6 +278,9 @@ def dashboard(master: pd.DataFrame, file: Path) -> Group:
     )
 
 
+#------------------------------------------------------------------------------
+# PERIOD VIEWS
+#------------------------------------------------------------------------------
 def daily_view(daily: pd.DataFrame) -> Group:
     """Return the daily averages of a period and the period summary."""
     table = Table(
