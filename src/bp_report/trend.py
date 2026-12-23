@@ -6,8 +6,6 @@ showing how many days were measured per quarter, and a table with one row per
 year. All values are based on daily averages.
 """
 
-import textwrap
-from datetime import date
 from pathlib import Path
 from typing import cast
 
@@ -20,13 +18,20 @@ from matplotlib.transforms import Bbox
 
 from bp_report import stats
 from bp_report.datadir import DataDir
-from bp_report.report import (
+from bp_report.report_common import (
     DIA_STYLE,
-    FONT_SIZE,
+    FONT_LARGE,
+    FONT_NORMAL,
+    FONT_SMALL,
     HEADER_FILL,
+    PERIOD_SHADE_RANGE,
+    SPARSE_TEXT,
     SYS_STYLE,
+    draw_footer,
+    draw_footnote,
+    draw_header,
     draw_limits,
-    format_date,
+    format_long_date,
     load_profile,
     shade,
 )
@@ -38,10 +43,6 @@ from bp_report.stats import round_half_up
 A4_LANDSCAPE = (11.69, 8.27)  # Inches
 SPARSE_YEAR_DAYS = 30  # Years with fewer measured days are greyed out
 ROW_HEIGHT = 0.032  # Table row height as a fraction of the page height
-
-# Yearly averages vary far less than single days, so the table uses a narrower
-# scale than the daily report; the hypertension limit stays in the middle.
-YEAR_SHADE_RANGE = {"sys": (120, 150), "dia": (75, 95)}
 
 
 #------------------------------------------------------------------------------
@@ -74,14 +75,14 @@ def draw_trend_chart(ax: Axes, quarters: pd.DataFrame) -> None:
     draw_limits(ax)
 
     ax.set_ylim(60, 180)
-    ax.set_ylabel("mmHg", fontsize=FONT_SIZE + 2)
+    ax.set_ylabel("mmHg", fontsize=FONT_LARGE)
     ax.grid(axis="y", linewidth=0.4, linestyle="--", color="#999999")
     ax.grid(axis="x", which="major", linewidth=0.4, color="#cccccc")
-    ax.tick_params(labelsize=FONT_SIZE + 1.5, labelbottom=False)
+    ax.tick_params(labelsize=FONT_NORMAL + 0.5, labelbottom=False)
 
-    ax.legend(loc="upper left", ncols=4, fontsize=FONT_SIZE + 1.5)
+    ax.legend(loc="upper left", ncols=4, fontsize=FONT_NORMAL + 0.5)
     ax.set_title(
-        "Quarterly average blood pressure", fontsize=FONT_SIZE + 3, weight="bold"
+        "Quarterly average blood pressure", fontsize=FONT_LARGE + 1, weight="bold"
     )
 
 
@@ -94,24 +95,24 @@ def draw_coverage(ax: Axes, quarters: pd.DataFrame) -> None:
     ax.bar_label(
         bars,
         labels=[f"{d:.0f}" if d else "" for d in days],
-        fontsize=FONT_SIZE,
+        fontsize=FONT_SMALL,
         padding=1,
     )
 
     ax.set_ylim(0, days.max() * 1.35)
     ax.set_yticks([])
-    ax.set_ylabel("days", fontsize=FONT_SIZE + 1)
+    ax.set_ylabel("days", fontsize=FONT_NORMAL)
 
     # Label years at their start, with minor ticks at the other quarters
     ax.xaxis.set_major_locator(mdates.YearLocator())
     ax.xaxis.set_minor_locator(mdates.MonthLocator(bymonth=(4, 7, 10)))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-    ax.tick_params(labelsize=FONT_SIZE + 2)
+    ax.tick_params(labelsize=FONT_LARGE)
     for label in ax.get_xticklabels():
         label.set_horizontalalignment("left")
 
     ax.grid(axis="x", which="major", linewidth=0.4, color="#cccccc")
-    ax.set_title("Measured days per quarter", fontsize=FONT_SIZE + 1, loc="left")
+    ax.set_title("Measured days per quarter", fontsize=FONT_NORMAL, loc="left")
 
 
 def signed(value: float) -> str:
@@ -148,10 +149,10 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
         ])
 
         # Shade only the SYS and DIA cells; grey out the rest of sparse years
-        sys_fill, sys_text = shade(row["sys"], "sys", YEAR_SHADE_RANGE)
-        dia_fill, dia_text = shade(row["dia"], "dia", YEAR_SHADE_RANGE)
+        sys_fill, sys_text = shade(row["sys"], "sys", PERIOD_SHADE_RANGE)
+        dia_fill, dia_text = shade(row["dia"], "dia", PERIOD_SHADE_RANGE)
         fills.append(["white", "white", sys_fill, dia_fill, "white", "white", "white"])
-        grey = "#8a8a8a" if row["days"] < SPARSE_YEAR_DAYS else "black"
+        grey = SPARSE_TEXT if row["days"] < SPARSE_YEAR_DAYS else "black"
         texts.append([grey, grey, sys_text, dia_text, grey, grey, grey])
 
     # Convert the fixed row height from page to axes units, anchored at the top
@@ -169,7 +170,7 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
     )
 
     table.auto_set_font_size(False)
-    table.set_fontsize(FONT_SIZE + 2)
+    table.set_fontsize(FONT_LARGE)
 
     # Style the header, apply text colors and bold the SYS and DIA averages
     for (r, c), cell in table.get_celld().items():
@@ -181,36 +182,6 @@ def draw_year_table(ax: Axes, years: pd.DataFrame) -> None:
             cell.set_text_props(color=texts[r - 1][c])
             if c in (2, 3):
                 cell.set_text_props(weight="bold")
-
-
-def draw_header(fig: Figure, profile: dict[str, str], first: str, last: str) -> None:
-    """Write the patient block on the left and the title on the right."""
-    who = [("Name:", profile.get("name", "")),
-           ("Born:", format_date(str(profile.get("born", "")))),
-           ("Device:", profile.get("device", ""))]
-
-    for i, (label, value) in enumerate(who):
-        y = 0.955 - i * 0.02
-        fig.text(0.115, y, label, ha="right", fontsize=FONT_SIZE + 2, weight="bold")
-        fig.text(0.12, y, value, ha="left", fontsize=FONT_SIZE + 2)
-
-    fig.text(
-        0.96, 0.95, "Long-term blood pressure trend", ha="right",
-        fontsize=FONT_SIZE + 7, weight="bold"
-    )
-
-    fig.text(
-        0.96, 0.92, f"{format_date(first)} – {format_date(last)}", ha="right",
-        fontsize=FONT_SIZE + 3
-    )
-
-
-FOOTNOTE = (
-    "All values are averages of daily averages, so every measured day counts "
-    "once. Percentile 25–75: half of the measured days lie between these "
-    "values. SYS ≥ 135 / DIA ≥ 85: share of days at or above the hypertension "
-    "limit for home measurement (ESH guidelines; 140/90 applies in the office)."
-)
 
 
 #------------------------------------------------------------------------------
@@ -247,7 +218,16 @@ def build(
 
     # 2. Lay out the page: header, chart with coverage strip, table, footnote
     fig = Figure(figsize=A4_LANDSCAPE)
-    draw_header(fig, load_profile(folder.profile), daily.index[0], daily.index[-1])
+    draw_header(
+        fig,
+        load_profile(folder.profile),
+        title="Long-term blood pressure trend",
+        subtitle=(
+            f"{format_long_date(daily.index[0])} – {format_long_date(daily.index[-1])}"
+        ),
+        left=0.06,
+        right=0.96,
+    )
 
     chart = fig.add_axes((0.06, 0.47, 0.9, 0.39))
     strip = fig.add_axes((0.06, 0.36, 0.9, 0.07), sharex=chart)
@@ -257,14 +237,8 @@ def build(
 
     draw_year_table(fig.add_axes((0.06, 0.07, 0.9, 0.24)), years)
 
-    fig.text(
-        0.06, 0.045, textwrap.fill(FOOTNOTE, 190), fontsize=FONT_SIZE, color="#555555"
-    )
-
-    fig.text(
-        0.96, 0.026, f"Created {date.today():%Y-%m-%d}", ha="right",
-        fontsize=FONT_SIZE - 0.5, color="gray"
-    )
+    draw_footnote(fig, 0.06, y=0.045, fontsize=FONT_SMALL)
+    draw_footer(fig, 0.06, 0.96)
 
     # 3. Save the page
     folder.reports.mkdir(parents=True, exist_ok=True)

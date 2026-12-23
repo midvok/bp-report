@@ -64,6 +64,22 @@ Months, quarters and years use the same mean of daily averages, grouped by calen
 
 In the visit report's monthly chart, each bar spans from the monthly DIA average to the monthly SYS average. The bar shows the two averages, **_not their spread_**; its length is the average pulse pressure (SYS − DIA).
 
+### Rolling average
+
+The daily chart in `bp report` overlays a **centered rolling average** on top of the faint daily averages so short-term drift stands out from day-to-day noise. The window length $W$ adapts to the report span: **7 calendar days** for periods up to 120 days, and **14 calendar days** for longer periods.
+
+For each calendar day $d$, the rolling average $\hat{x}_d$ is the mean of the daily averages $\bar{x}_t$ of all measured days $t \in M$ that fall inside the centered window $W_d$:
+
+$$
+W_d = \left\{\, t \in M : d - \left\lfloor \frac{W - 1}{2} \right\rfloor \le t \le d + \left\lfloor \frac{W}{2} \right\rfloor \,\right\}, \qquad \hat{x}_d = \frac{1}{|W_d|} \sum_{t \in W_d} \bar{x}_t
+$$
+
+Because it averages daily averages, **_each measured day still counts once_** regardless of how many readings were taken that day. In **pandas**, the daily averages are reindexed onto every calendar day and smoothed with `DataFrame.rolling(f"{window}D", min_periods=1, center=True).mean()`.
+
+- **Centered window (`center=True`)**: a 7-day window spans $[d - 3,\ d + 3]$ and a 14-day window spans $[d - 6,\ d + 7]$, so peaks and dips line up with their actual dates instead of lagging behind by half a window like a trailing average.
+- **Edges (`min_periods=1`)**: partial windows are averaged whenever at least one measured day falls inside them, so the line starts and ends right at the data edges instead of leaving blank lead-in and lead-out gaps (edge points therefore average fewer days than interior points).
+- **Gap breaks**: calendar days inside any unmeasured stretch longer than **5 days** are masked back to empty, so the curve **_never bridges long gaps_** such as holidays.
+
 ## Spread
 
 ### Percentile 25–75 band
@@ -208,3 +224,7 @@ All charts use the same y range of **60–180 mmHg**. It is widened only if a va
 - **pandas**: [`Series.quantile`](https://pandas.pydata.org/docs/reference/api/pandas.Series.quantile.html) — the method **bp** uses; `interpolation="linear"` is the default.
 - **NumPy**: [`numpy.quantile`](https://numpy.org/doc/stable/reference/generated/numpy.quantile.html) — explains the available methods in more detail; `"linear"` matches pandas.
 - **Hyndman & Fan**: [Sample Quantiles in Statistical Packages](https://doi.org/10.1080/00031305.1996.10473566). _The American Statistician_ 50(4): 361–365, 1996. Compares nine percentile definitions; the linear method is their **type 7**.
+
+### Rolling average
+
+- **pandas**: [`DataFrame.rolling`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.rolling.html) — the calendar-day rolling window method **bp** uses (`min_periods=1`, `center=True`).

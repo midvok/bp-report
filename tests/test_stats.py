@@ -6,6 +6,8 @@ expected values can be checked on paper (or in a spreadsheet) instead of being
 copied from the code's output. Nothing is read from or written to disk.
 """
 
+from datetime import date
+
 import pandas as pd
 import pytest
 
@@ -206,3 +208,47 @@ def test_full_year_known_by_design() -> None:
     assert year["sys_high"] == 0.5
     assert year["dia_high"] == 0.5  # The 85 average itself is never a single day
     assert quarters["days"].tolist() == [91, 91, 92, 92]
+
+
+#------------------------------------------------------------------------------
+# filter_range, is_sparse and overview
+#------------------------------------------------------------------------------
+def test_filter_range_inclusive() -> None:
+    master = master_table([
+        ("2026-01-01", 120, 80),
+        ("2026-01-02", 130, 80),
+        ("2026-01-03", 140, 80),
+    ])
+
+    filtered = stats.filter_range(master, "2026-01-02", "2026-01-02")
+
+    assert filtered["date"].tolist() == ["2026-01-02"]
+
+
+def test_is_sparse_threshold() -> None:
+    first, last = date(2026, 1, 1), date(2026, 1, 20)  # 20-day span; 25% is 5 days
+
+    assert stats.is_sparse(4, first, last)
+    assert not stats.is_sparse(5, first, last)
+
+
+def test_overview_counts_metadata_and_flags() -> None:
+    master = pd.DataFrame([
+        ("2026-01-01", 130, 80, "omron", "OMRON Complete", 1, 0, 0),
+        ("2026-01-01", 134, 84, "omron", "OMRON Complete", 0, 1, 0),
+        ("2026-01-03", 128, 82, "manual", None, None, None, None),
+        ("2026-01-10", 150, 95, "legacy", None, None, None, None),
+    ], columns=[
+        "date", "sys", "dia", "source", "device", "ihb", "movement", "cuff_error"
+    ]).reindex(columns=list(data.DTYPES)).astype(data.DTYPES)
+    daily = stats.daily_means(master, "2026-01-01", "2026-01-04")
+
+    ov = stats.overview(master, daily, "2026-01-01", "2026-01-04")
+
+    assert ov.readings == 3
+    assert ov.days == 2
+    assert ov.span_days == 4
+    assert ov.coverage == pytest.approx(0.5)
+    assert ov.sources == {"omron": 2, "manual": 1}
+    assert ov.devices == {"OMRON Complete": 2, "unknown": 1}
+    assert ov.flags == {"ihb": (1, 2), "movement": (1, 2), "cuff_error": (0, 2)}

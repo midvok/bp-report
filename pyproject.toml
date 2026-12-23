@@ -1,6 +1,6 @@
 [project]
 name = "bp-report"
-version = "0.0.6"
+version = "0.0.7"
 description = "Blood pressure report generator"
 readme = "README.md"
 authors = [
@@ -45,6 +45,7 @@ split_before_first_argument = true
 split_before_named_assigns = false
 split_all_comma_separated_values = false
 split_penalty_for_added_line_split = 100
+split_penalty_comprehension = 2000
 
 [tool.ruff]
 line-length = 88

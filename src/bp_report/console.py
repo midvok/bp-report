@@ -19,7 +19,7 @@ from rich.table import Table
 from rich.text import Text
 
 from bp_report import stats
-from bp_report.stats import HOME_LIMIT, round_half_up
+from bp_report.stats import FLAG_NAMES, HOME_LIMIT, is_sparse, round_half_up
 
 #------------------------------------------------------------------------------
 # CONSTANTS & STYLES
@@ -46,12 +46,6 @@ RECENT_DAYS = [90, 30, 7]  # In display order, so the latest ends next to the pr
 RECENT_QUARTERS = 4
 LABEL_WIDTH = len("Last 90 days")  # Same first column, so stacked tables line up
 LEVEL_COLORS = True  # Color SYS and DIA by level; False keeps them plain bold
-SPARSE_SHARE = 0.25  # Rows with fewer measured days than this share are dimmed
-FLAG_NAMES = {
-    "ihb": "IHB",
-    "movement": "movement",
-    "cuff_error": "cuff error",
-}
 
 # Level bounds in mmHg: elevated from the home limit, high above the office limit
 LEVELS = {"sys": (HOME_LIMIT["sys"], 140), "dia": (HOME_LIMIT["dia"], 90)}
@@ -72,11 +66,6 @@ def to_date(day: object) -> date:
 def window(daily: pd.DataFrame, first: date, last: date) -> pd.DataFrame:
     """Return the daily rows from first to last, inclusive."""
     return daily[(daily.index >= first.isoformat()) & (daily.index <= last.isoformat())]
-
-
-def is_sparse(days: float, first: date, last: date) -> bool:
-    """Return True if less than SPARSE_SHARE of the days were measured."""
-    return days < SPARSE_SHARE * ((last - first).days + 1)
 
 
 def level_value(value: float, col: str, colored: bool) -> tuple[str, str]:
