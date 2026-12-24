@@ -317,7 +317,9 @@ def test_stats_export_needs_view(home: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "args", [["report"], ["report", "-n", "30"], ["trend"]], ids=" ".join
+    "args",
+    [["report"], ["report", "-n", "30"], ["trend"], ["trend", "--from", "2026"]],
+    ids=" ".join,
 )
 def test_pdf_commands(home: Path, args: list[str]) -> None:
     result = bp(home, *args)

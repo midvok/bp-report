@@ -62,7 +62,7 @@ The daily averages are kept at **_full precision_** in this step; rounding happe
 
 Months, quarters and years use the same mean of daily averages, grouped by calendar period. Periods without readings are kept as **empty rows**, so the charts show a gap instead of joining distant values with a straight line.
 
-In the visit report's monthly chart, each bar spans from the monthly DIA average to the monthly SYS average. The bar shows the two averages, **_not their spread_**; its length is the average pulse pressure (SYS − DIA).
+In the visit report's monthly chart, each bar spans from the monthly DIA average to the monthly SYS average. The bar shows the two averages, **_not their spread_**; its length is the average pulse pressure (SYS − DIA). The long-term report uses the same DIA–SYS range bars per quarter, showing the measured-day count inside each bar and dimming sparse quarters below 25 % coverage.
 
 ### Rolling average
 
@@ -80,11 +80,13 @@ Because it averages daily averages, **_each measured day still counts once_** re
 - **Edges (`min_periods=1`)**: partial windows are averaged whenever at least one measured day falls inside them, so the line starts and ends right at the data edges instead of leaving blank lead-in and lead-out gaps (edge points therefore average fewer days than interior points).
 - **Gap breaks**: calendar days inside any unmeasured stretch longer than **5 days** are masked back to empty, so the curve **_never bridges long gaps_** such as holidays.
 
+The long-term chart in `bp trend` uses the same centered rolling calculation with longer windows: **30 calendar days** for spans up to 550 days (~18 months) and **90 calendar days** for longer spans, breaking across unmeasured gaps longer than **21** or **45 days** respectively. To keep multi-year vector PDFs compact without losing visual detail, `bp trend` plots every 7th day along with exact start/end dates and gap boundaries (an optional two-pass smoothing flag tapers the boxcar edges when enabled in code).
+
 ## Spread
 
 ### Percentile 25–75 band
 
-The trend report shows how much the daily averages vary within a quarter or year by the 25th and 75th **percentile** ($Q_1$ and $Q_3$). Half of the measured days lie between them: the **interquartile range**.
+The trend report chart shows how much the daily averages vary within each rolling window by the 25th and 75th **percentile** ($Q_1$ and $Q_3$), and the monthly and yearly summary tables report the same percentiles per calendar period. Half of the measured days lie between them: the **interquartile range**.
 
 The **pandas** package computes a percentile $p$ of the sorted daily averages $x_0 \le x_1 \le \dots \le x_{D-1}$ by linear interpolation:
 

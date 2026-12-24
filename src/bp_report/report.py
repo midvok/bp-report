@@ -20,13 +20,15 @@ from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
-from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
 from bp_report import stats
 from bp_report.datadir import DataDir
 from bp_report.report_common import (
+    A4,
+    AXIS_LEFT,
     BAR_FILL,
+    CONTENT_W,
     DIA_STYLE,
     FONT_HUGE,
     FONT_LARGE,
@@ -34,34 +36,30 @@ from bp_report.report_common import (
     FONT_SMALL,
     FONT_TINY,
     HEADER_FILL,
+    MARGIN_X,
     MONTHS,
-    PERIOD_SHADE_RANGE,
-    SPARSE_TEXT,
+    RIGHT_EDGE,
     SYS_STYLE,
     WEEKDAYS,
-    Y_RANGE,
+    MonthYearFormatter,
     draw_footer,
     draw_footnote,
     draw_header,
     draw_limits,
+    draw_period_table,
     draw_rich_text,
     draw_rule,
     format_date,
     format_long_date,
     load_profile,
     shade,
+    y_limits,
 )
 from bp_report.stats import HOME_LIMIT, round_half_up
 
 #------------------------------------------------------------------------------
 # CONSTANTS & STYLES
 #------------------------------------------------------------------------------
-A4 = (8.27, 11.69)  # Inches, portrait
-MARGIN_X = 0.055
-CONTENT_W = 1 - 2 * MARGIN_X  # 0.89
-AXIS_LEFT = 0.095  # Leaves room for y-axis mmHg label aligned with MARGIN_X
-RIGHT_EDGE = 1 - MARGIN_X  # 0.945
-
 NEXT_PAGE_ROWS = 74
 NEXT_PAGE_COLUMNS = 3
 MAX_LINE_GAP = 5  # Break daily lines across unmeasured gaps longer than this
@@ -75,24 +73,6 @@ META_FILL = "#f7f8fa"
 #------------------------------------------------------------------------------
 # HELPERS
 #------------------------------------------------------------------------------
-def format_change(row: pd.Series, prev: pd.Series | None) -> str:
-    """
-    Format the rounded SYS / DIA change vs the previous non-empty period.
-
-    Args:
-        row:  Current period row from stats.summarize().
-        prev: Previous non-empty period row, or None for the first row.
-    Returns:
-        Signed pair such as "+3 / −1", or "" if no previous row.
-    """
-    if prev is None or pd.isna(prev["sys"]):
-        return ""
-
-    deltas = [round_half_up(row[c]) - round_half_up(prev[c]) for c in ("sys", "dia")]
-    parts = [(f"{d:+d}" if d else "0").replace("-", "−") for d in deltas]
-    return " / ".join(parts)
-
-
 def format_ihb(flags: dict[str, tuple[int, int]]) -> str:
     """Format irregular heartbeat count as "3 / 461 readings" or "unknown"."""
     if "ihb" not in flags:
@@ -266,13 +246,6 @@ def draw_overview(
 #------------------------------------------------------------------------------
 # CHARTS
 #------------------------------------------------------------------------------
-def y_limits(daily: pd.DataFrame) -> tuple[float, float]:
-    """Return the fixed mmHg range, widened only if a value falls outside it."""
-    low = min(Y_RANGE[0], float(daily["dia"].min()) - 5)
-    high = max(Y_RANGE[1], float(daily["sys"].max()) + 5)
-    return low, high
-
-
 def style_axes(
     ax: Axes,
     daily: pd.DataFrame,
@@ -291,25 +264,6 @@ def style_axes(
 
     ax.legend(loc="upper right", ncols=3, fontsize=legend_size, framealpha=0.92)
     ax.set_title(title, fontsize=FONT_NORMAL + 0.5, weight="bold", pad=6)
-
-
-#------------------------------------------------------------------------------
-# - Locale: use MONTHS instead of strftime (avoids locale and %-d quirks).
-#------------------------------------------------------------------------------
-class MonthYearFormatter(Formatter):
-    """Label date ticks as "Jul", with the year where it starts or changes."""
-
-    def __call__(self, x: float, pos: int | None = None) -> str:
-        d = mdates.num2date(x)
-        return MONTHS[d.month - 1]
-
-    def format_ticks(self, values: list[float]) -> list[str]:
-        """Label all ticks at once, so each one can see the previous year."""
-        years = [mdates.num2date(x).year for x in values]
-        return [
-            f"{self(x)}\n{year}" if i == 0 or year != years[i - 1] else self(x)
-            for i, (x, year) in enumerate(zip(values, years, strict=True))
-        ]
 
 
 #------------------------------------------------------------------------------
@@ -463,102 +417,6 @@ def draw_monthly_chart(ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame) -> 
 #------------------------------------------------------------------------------
 # TABLES
 #------------------------------------------------------------------------------
-# - Change: compare each month against the previous non-empty month.
-# - Sparse months: clamp bounds to the report range so partial edge months stay
-#   readable unless genuinely sparse.
-# - Centering: use center_baseline so digit cells don't sit slightly high.
-#------------------------------------------------------------------------------
-def draw_monthly_table(
-    ax: Axes,
-    daily: pd.DataFrame,
-    monthly: pd.DataFrame,
-    target_row_h: float = 0.0205,
-) -> float:
-    """
-    Draw the monthly summary table anchored at the top of ax.
-
-    Args:
-        ax:           Axes to draw into (frame is hidden).
-        daily:        Daily averages for the report range.
-        monthly:      Monthly summary from stats.summarize(daily, "M").
-        target_row_h: Desired row height as a fraction of the page height.
-    Returns:
-        Fraction of the page height actually occupied by the table.
-    """
-    ax.axis("off")
-
-    first = date.fromisoformat(str(daily.index[0]))
-    last = date.fromisoformat(str(daily.index[-1]))
-    rows = list(monthly.dropna(subset=["days"]).iterrows())
-
-    cells, fills, texts = [], [], []
-    for i, (period_obj, row) in enumerate(rows):
-        period = cast(pd.Period, period_obj)
-        prev = rows[i - 1][1] if i else None
-        sparse = stats.is_sparse(
-            float(row["days"]),
-            max(period.start_time.date(), first),
-            min(period.end_time.date(), last),
-        )
-
-        cells.append([
-            period.strftime("%Y-%b"),
-            f"{row['days']:.0f}",
-            str(round_half_up(row["sys"])),
-            str(round_half_up(row["dia"])),
-            format_change(row, prev),
-            f"{round_half_up(row['sys_q1'])}–{round_half_up(row['sys_q3'])} / "
-            f"{round_half_up(row['dia_q1'])}–{round_half_up(row['dia_q3'])}",
-            f"{row['sys_high'] * 100:.0f} % / {row['dia_high'] * 100:.0f} %",
-        ])
-
-        sys_fill, sys_color = shade(float(row["sys"]), "sys", PERIOD_SHADE_RANGE)
-        dia_fill, dia_color = shade(float(row["dia"]), "dia", PERIOD_SHADE_RANGE)
-        fills.append(["white", "white", sys_fill, dia_fill, "white", "white", "white"])
-
-        base = SPARSE_TEXT if sparse else "#1c2430"
-        texts.append([base, base, sys_color, dia_color, base, base, base])
-
-    ax_h = ax.get_position().height
-    n_total = len(cells) + 1
-    row_h = min(target_row_h, ax_h / n_total)
-    table_h = n_total * row_h / ax_h
-
-    table = ax.table(
-        cellText=cells,
-        cellColours=fills,
-        colLabels=[
-            "Period", "Days", "SYS", "DIA", "Change", "Percentile 25–75",
-            f"≥{HOME_LIMIT['sys']} / ≥{HOME_LIMIT['dia']}"
-        ],
-        colWidths=[0.13, 0.08, 0.10, 0.10, 0.17, 0.23, 0.19],
-        cellLoc="center",
-        bbox=Bbox.from_bounds(0, 1 - table_h, 1, table_h),
-    )
-
-    table.auto_set_font_size(False)
-    font = FONT_NORMAL - 0.5 if row_h < 0.017 else FONT_NORMAL
-    table.set_fontsize(font)
-
-    for (r, c), cell in table.get_celld().items():
-        cell.set_linewidth(0.35)
-        cell.set_edgecolor("#9aa6b2")
-        cell.set_text_props(va="center_baseline")
-        if r == 0:
-            cell.set_facecolor(HEADER_FILL)
-            cell.set_text_props(weight="bold", color="#1c2430")
-        else:
-            cell.set_text_props(color=texts[r - 1][c])
-            if c in (2, 3):
-                cell.set_text_props(weight="bold")
-
-    ax.set_title(
-        "Monthly summary", loc="left", fontsize=FONT_LARGE, weight="bold", pad=5
-    )
-    return n_total * row_h
-
-
-#------------------------------------------------------------------------------
 # - Height: fix row height by page capacity so short tables don't stretch.
 # - Centering: use center_baseline so digit cells don't sit slightly high.
 #------------------------------------------------------------------------------
@@ -693,8 +551,13 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
         draw_daily_chart(daily_ax, daily, start, end)
         draw_monthly_chart(monthly_ax, daily, monthly)
 
-        draw_monthly_table(
-            fig.add_axes((MARGIN_X, 0.095, CONTENT_W, 0.305)), daily, monthly
+        draw_period_table(
+            fig.add_axes((MARGIN_X, 0.095, CONTENT_W, 0.305)),
+            daily,
+            monthly,
+            title="Monthly summary",
+            period_label="Period",
+            period_format="%Y-%b",
         )
         draw_footnote(fig, MARGIN_X)
         draw_footer(fig, MARGIN_X, RIGHT_EDGE, page=1, total=total)

@@ -237,18 +237,18 @@ Writes a multi-page A4 portrait PDF visit report to `reports/BP_report_<first>_t
 
 The report includes:
 
-- **Page 1**: patient header, period summary, daily average line chart, monthly range bar chart, and the start of the daily table (newest day first).
-- **Continuation pages**: remaining daily averages in three columns.
+- **Page 1**: patient header, overview KPI cards and period metadata, daily rolling-average and monthly range charts (sharing the same y-scale and month ticks), and a monthly summary table.
+- **Continuation pages**: daily averages in three columns, newest day first.
 - **Fixed scales and limits**: consistent mmHg y-axis and cell shading across reports, dashed **135/85 mmHg** home hypertension limits (ESH guidelines), and greyscale-safe colors.
 
 ### `bp trend`
 
-Writes a one-page A4 landscape long-term trend report to `reports/BP_trend_<first>_to_<last>.pdf`.
+Writes a one-page A4 portrait long-term report (`Long-term blood pressure report`) to `reports/BP_trend_<first>_to_<last>.pdf`.
 
 - `--from YEAR`: first four-digit year (default: first year with readings).
 - `--to YEAR`: last four-digit year (default: last year with readings).
 
-Shows quarterly averages with their 25th–75th percentile band, a bar strip of measured days per quarter, and a yearly summary table (years with fewer than 30 measured days are greyed out).
+Shows a centered 30-day (≤18 months) or 90-day (>18 months) rolling average with its 25th–75th percentile band (plotted weekly for compact PDFs), an aligned quarterly DIA–SYS range-bar chart (measured days shown inside each bar, sparse quarters below 25 % coverage dimmed), and a yearly summary table matching `bp report` (sparse years greyed out).
 
 ### `bp demo`
 
