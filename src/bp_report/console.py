@@ -14,10 +14,10 @@ from typing import cast
 import pandas as pd
 from rich import box
 from rich.console import Console, Group
-from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
+from bp_report import messages as msg
 from bp_report import stats
 from bp_report.stats import FLAG_NAMES, HOME_LIMIT, is_sparse, round_half_up
 
@@ -160,9 +160,7 @@ def overview(master: pd.DataFrame, daily: pd.DataFrame, file: Path) -> Table:
     grid.add_column(style=STYLES["key"])
     grid.add_column()
 
-    path = Text(str(file), style=STYLES["link"])
-    path.stylize(Style(link=file.resolve().as_uri()))
-    grid.add_row(" File", path)
+    grid.add_row(" File", msg.file_link(file, label=str(file), style=STYLES["link"]))
 
     grid.add_row(
         " Range",

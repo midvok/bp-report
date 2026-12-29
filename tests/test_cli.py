@@ -303,7 +303,7 @@ def test_stats_export(home: Path, view: str, fmt: str) -> None:
     assert result.returncode == 0, result.stderr
 
     path = Path(result.stdout.strip())
-    assert path.parent == home / "reports"
+    assert path.parent == (home / "reports").resolve()
     table = pd.read_csv(path) if fmt == "csv" else pd.read_excel(path)
     assert table.columns[0] == ("date" if view == "-D" else "period")
     assert not table.empty
@@ -326,7 +326,7 @@ def test_pdf_commands(home: Path, args: list[str]) -> None:
 
     assert result.returncode == 0, result.stderr
     pdf = Path(result.stdout.strip())
-    assert pdf.parent == home / "reports"
+    assert pdf.parent == (home / "reports").resolve()
     assert pdf.read_bytes().startswith(b"%PDF")
 
 

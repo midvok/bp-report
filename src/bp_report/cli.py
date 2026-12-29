@@ -47,7 +47,6 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from rich.style import Style
 from rich.text import Text
 
 from bp_report import console, data, demo, export, report, stats, trend
@@ -71,12 +70,6 @@ class ImportEntry:
 #------------------------------------------------------------------------------
 # HELPERS
 #------------------------------------------------------------------------------
-def file_link(path: Path, color: str | None = None) -> Text:
-    """Return a clickable resolved path, optionally colored."""
-    resolved = path.resolve()
-    return Text(str(resolved), style=Style(color=color, link=resolved.as_uri()))
-
-
 def plural(count: int, noun: str) -> str:
     """Format a count with its singular or plural noun."""
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
@@ -90,7 +83,7 @@ def warn_inbox(folder: DataDir, import_cmd: str) -> None:
 
     count = plural(len(waiting), "un-imported file")
     msg.warning(
-        f"{count} in {folder.inbox.resolve()}",
+        Text.assemble(f"{count} in ", msg.file_link(folder.inbox)),
         hint=f"Run `{import_cmd}` to merge the inbox.",
     )
 
@@ -118,7 +111,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
 
         if not files:
             console.OUT.print(
-                Text.assemble("Nothing to import in ", file_link(folder.inbox)),
+                Text.assemble("Nothing to import in ", msg.file_link(folder.inbox)),
                 soft_wrap=True,
             )
             return
@@ -175,7 +168,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
                 soft_wrap=True,
             )
             console.OUT.print(
-                Text.assemble("  Left in ", file_link(entry.path)), soft_wrap=True
+                Text.assemble("  Left in ", msg.file_link(entry.path)), soft_wrap=True
             )
             continue
 
@@ -189,7 +182,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
 
         verb = "Kept in" if entry.archived else "Archived to"
         console.OUT.print(
-            Text.assemble(f"  {verb} ", file_link(entry.target)), soft_wrap=True
+            Text.assemble(f"  {verb} ", msg.file_link(entry.target)), soft_wrap=True
         )
 
     if loaded:
@@ -210,7 +203,7 @@ def cmd_import(folder: DataDir, files: list[Path], source: str | None) -> None:
 
         console.OUT.print(Text(headline, style="green"))
         console.OUT.print(
-            Text.assemble(("  ", "green"), file_link(folder.master, color="green")),
+            Text.assemble("  ", msg.file_link(folder.master), style="green"),
             soft_wrap=True,
         )
 
@@ -362,7 +355,8 @@ def cmd_stats(
         msg.die("No readings in this period.")
 
     if fmt:
-        print(export.build(daily, freq or "D", fmt, folder))
+        path = export.build(daily, freq or "D", fmt, folder)
+        console.OUT.print(msg.file_link(path), soft_wrap=True)
     elif freq in console.PERIOD_TITLES:
         console.OUT.print(console.period_view(daily, freq))
     else:
@@ -379,7 +373,13 @@ def load_readings(folder: DataDir) -> pd.DataFrame:
     """Read bp.csv, or exit with a hint if there is nothing to summarize."""
     master = data.read_master(folder.master)
     if master.empty:
-        msg.die(f"No readings in {folder.master}; run `bp import` first.")
+        msg.die(
+            Text.assemble(
+                "No readings in ",
+                msg.file_link(folder.master),
+                "; run `bp import` first.",
+            )
+        )
 
     return master
 
@@ -403,7 +403,9 @@ def cmd_report(
     check_period(start, end)
 
     try:
-        print(report.build(master, start, end, folder))
+        console.OUT.print(
+            msg.file_link(report.build(master, start, end, folder)), soft_wrap=True
+        )
     except ValueError as err:
         msg.die(str(err))
 
@@ -414,7 +416,10 @@ def cmd_report(
 def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
     """Write the long-term trend report and print its path."""
     try:
-        print(trend.build(load_readings(folder), first, last, folder))
+        console.OUT.print(
+            msg.file_link(trend.build(load_readings(folder), first, last, folder)),
+            soft_wrap=True,
+        )
     except ValueError as err:
         msg.die(str(err))
 
@@ -449,7 +454,7 @@ def open_demo_dir(rebuild: bool = False) -> DataDir:
 
     shutil.rmtree(folder.root, ignore_errors=True)
     demo.create(folder.root)
-    msg.success(f"Demo data written to {folder.root}")
+    msg.success(Text.assemble("Demo data written to ", msg.file_link(folder.root)))
     return folder
 
 
