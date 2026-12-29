@@ -24,6 +24,7 @@ from bp_report.datadir import DataDir
 from bp_report.report_common import (
     A4,
     AXIS_LEFT,
+    BAR_EDGE,
     BAR_FILL,
     CONTENT_W,
     DIA_STYLE,
@@ -33,6 +34,8 @@ from bp_report.report_common import (
     FONT_TINY,
     MARGIN_X,
     RIGHT_EDGE,
+    SPARSE_BAR_EDGE,
+    SPARSE_BAR_FILL,
     SYS_STYLE,
     MonthYearFormatter,
     draw_footer,
@@ -41,6 +44,7 @@ from bp_report.report_common import (
     draw_limits,
     draw_period_table,
     format_long_date,
+    isolated_mask,
     load_profile,
     y_limits,
 )
@@ -73,14 +77,6 @@ def weekly_keep_mask(series: pd.Series) -> np.ndarray:
     keep |= valid & adj_nan
     keep |= is_nan & ~np.concatenate(([False], is_nan[:-1]))
     return keep
-
-
-def isolated_mask(series: pd.Series) -> np.ndarray:
-    """Return a mask of non-NaN points with NaN on both sides."""
-    valid = series.notna().to_numpy()
-    prev_ok = np.concatenate(([False], valid[:-1]))
-    next_ok = np.concatenate((valid[1:], [False]))
-    return valid & ~prev_ok & ~next_ok
 
 
 #------------------------------------------------------------------------------
@@ -214,8 +210,11 @@ def draw_trend_chart(
 
     ax.set_ylim(*ylim)
     ax.set_ylabel("mmHg", fontsize=FONT_SMALL)
-    ax.grid(axis="y", linewidth=0.4, linestyle="--", color="#999999")
-    ax.grid(axis="x", which="major", linewidth=0.4, color="#cccccc")
+
+    # Major grid
+    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+
     ax.set_axisbelow(True)
     style_xaxis(ax, n_quarters)
 
@@ -295,8 +294,8 @@ def draw_quarterly_chart(
             (left, float(row["dia"])),
             width,
             float(row["sys"] - row["dia"]),
-            facecolor="#f7f7f7" if sparse else BAR_FILL,
-            edgecolor="#b0b0b0" if sparse else "#808080",
+            facecolor=SPARSE_BAR_FILL if sparse else BAR_FILL,
+            edgecolor=SPARSE_BAR_EDGE if sparse else BAR_EDGE,
             linestyle="--" if sparse else "-",
             linewidth=0.55 if sparse else 0.45,
             zorder=2.0,
@@ -341,8 +340,11 @@ def draw_quarterly_chart(
 
     ax.set_ylim(*ylim)
     ax.set_ylabel("mmHg", fontsize=FONT_SMALL)
-    ax.grid(axis="y", linewidth=0.4, linestyle="--", color="#999999")
-    ax.grid(axis="x", which="major", linewidth=0.4, color="#cccccc")
+
+    # Major grid
+    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+
     ax.set_axisbelow(True)
 
     # Set shared quarter bounds and tick locators/formatters for both charts
@@ -376,7 +378,8 @@ def draw_quarterly_chart(
     if has_sparse:
         handles.append(
             Patch(
-                facecolor="#f7f7f7", edgecolor="#b0b0b0", linestyle="--", linewidth=0.8
+                facecolor=SPARSE_BAR_FILL, edgecolor=SPARSE_BAR_EDGE, linestyle="--",
+                linewidth=0.8
             )
         )
         labels.append("sparse (<25 % days)")

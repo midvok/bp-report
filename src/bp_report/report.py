@@ -12,14 +12,14 @@ lightness and marker shape.
 
 from datetime import date
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import matplotlib.dates as mdates
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
+from matplotlib.patches import Patch, Rectangle
 from matplotlib.transforms import Bbox
 
 from bp_report import stats
@@ -27,6 +27,7 @@ from bp_report.datadir import DataDir
 from bp_report.report_common import (
     A4,
     AXIS_LEFT,
+    BAR_EDGE,
     BAR_FILL,
     CONTENT_W,
     DIA_STYLE,
@@ -39,6 +40,8 @@ from bp_report.report_common import (
     MARGIN_X,
     MONTHS,
     RIGHT_EDGE,
+    SPARSE_BAR_EDGE,
+    SPARSE_BAR_FILL,
     SYS_STYLE,
     WEEKDAYS,
     MonthYearFormatter,
@@ -62,7 +65,19 @@ from bp_report.stats import HOME_LIMIT, round_half_up
 #------------------------------------------------------------------------------
 NEXT_PAGE_ROWS = 74
 NEXT_PAGE_COLUMNS = 3
-MAX_LINE_GAP = 5  # Break daily lines across unmeasured gaps longer than this
+MIN_ROLLING_DENSITY = 0.35  # Min measured-day share to draw a segment's rolling avg
+
+MARKER_STYLES: dict[str, dict[str, Any]] = {
+    "sys": {
+        "color": SYS_STYLE["color"],
+        "marker": "o"
+    },
+    "dia": {
+        "color": DIA_STYLE["color"],
+        "marker": "o",
+        "markerfacecolor": "white"
+    },
+}
 
 CARD_FILL = "#f6f8fb"
 CARD_BORDER = "#c5d1e0"
@@ -83,49 +98,14 @@ def format_ihb(flags: dict[str, tuple[int, int]]) -> str:
 
 
 #------------------------------------------------------------------------------
-# - Gaps: mask unmeasured stretches longer than max_gap days so lines break
-#   across holidays instead of drawing false straight bridges.
+# - Gaps: split measured days wherever consecutive readings are > max_gap apart.
 #------------------------------------------------------------------------------
-def prepare_daily_series(
-    daily: pd.DataFrame, window: int, max_gap: int = MAX_LINE_GAP
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Prepare gap-aware raw daily and centered rolling-average series.
-
-    Args:
-        daily:   Daily averages (index: YYYY-MM-DD; columns: sys, dia).
-        window:  Centered rolling average window in calendar days.
-        max_gap: Break both lines across unmeasured gaps longer than this.
-    Returns:
-        A tuple of (raw_series, rolling_series), both indexed by Timestamp.
-    """
+def split_segments(daily: pd.DataFrame, max_gap: int) -> list[pd.DataFrame]:
+    """Split daily averages into contiguous segments separated by > max_gap."""
     measured = daily[["sys", "dia"]].copy()
     measured.index = pd.to_datetime(measured.index)
-    full_index = pd.date_range(measured.index[0], measured.index[-1], freq="D")
-
-    raw_rows: list[pd.Series] = []
-    raw_index: list[pd.Timestamp] = []
-    prev_day: pd.Timestamp | None = None
-    for ts, row in measured.iterrows():
-        day = cast(pd.Timestamp, ts)
-        if prev_day is not None and (day - prev_day).days > max_gap:
-            raw_index.append(prev_day + pd.Timedelta(days=1))
-            raw_rows.append(pd.Series({"sys": float("nan"), "dia": float("nan")}))
-        raw_index.append(day)
-        raw_rows.append(row)
-        prev_day = day
-
-    raw_series = pd.DataFrame(raw_rows, index=pd.DatetimeIndex(raw_index))
-
-    calendar = measured.reindex(full_index)
-    rolling = calendar.rolling(f"{window}D", min_periods=1, center=True).mean()
-
-    # Mask interior calendar days inside any gap longer than max_gap days
-    missing = calendar["sys"].isna()
-    group_ids = (~missing).cumsum()
-    gap_lengths = missing.groupby(group_ids).transform("sum")
-    rolling[missing & (gap_lengths > max_gap)] = float("nan")
-    return raw_series, rolling
+    seg_ids = measured.index.to_series().diff().dt.days.gt(max_gap).cumsum()
+    return [seg for _, seg in measured.groupby(seg_ids)]
 
 
 #------------------------------------------------------------------------------
@@ -267,108 +247,182 @@ def style_axes(
 
 
 #------------------------------------------------------------------------------
-# - Overlay: faint raw daily series underneath a bold centered rolling average.
-# - Gaps: both series break across unmeasured stretches > MAX_LINE_GAP days.
-# - Ticks: align monthly labels with the monthly bar chart; clamp to period.
+# - Gaps: max_gap scales with the rolling window (5d for 7d, 8d for 14d).
+# - Gating: draw rolling avg only on segments >= 2 * window days long, with
+#   >= window measured days and >= MIN_ROLLING_DENSITY coverage.
+# - Sparse segments: faint cluster lines + crisp markers (Style A).
+# - Ticks: snap xlim to full calendar months to match the monthly bar chart.
 #------------------------------------------------------------------------------
-def draw_daily_chart(ax: Axes, daily: pd.DataFrame, start: str, end: str) -> None:
-    """Plot gap-aware daily values with a centered rolling-average overlay."""
-    n_days = len(daily)
+def draw_daily_chart(
+    ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame, start: str, end: str
+) -> None:
+    """Plot gap-aware daily values with gated rolling-average segments."""
     span_days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+
+    # Split data into segments
     window = 7 if span_days <= 120 else 14
-    raw, rolling = prepare_daily_series(daily, window)
+    max_gap = 5 if window == 7 else 8
+    segments = split_segments(daily, max_gap)
+    ms = 2.6 if span_days <= 120 else 2.3
 
     draw_limits(ax, zorder=1.5)
 
-    # Faint raw daily series underneath the smoothed trend
-    ms = 2.0 if n_days <= 100 else (1.2 if n_days <= 200 else 0.0)
-    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
-        ax.plot(
-            raw.index, raw[col], markersize=ms, linewidth=0.75, alpha=0.38, zorder=2.2,
-            **style
+    has_rolling = False
+    for seg in segments:
+        seg_span = (seg.index[-1] - seg.index[0]).days + 1
+        qualifies = (
+            seg_span >= 2 * window and len(seg) >= window
+            and len(seg) / seg_span >= MIN_ROLLING_DENSITY
         )
 
-    # Bold rolling average overlay
-    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
-        ax.plot(
-            rolling.index, rolling[col], linewidth=1.75, alpha=0.95,
-            color=style["color"], label=col.upper(), zorder=3.2
-        )
+        # Plot segment with rolling-avg (no markers)
+        if qualifies:
+            has_rolling = True
+            cal = seg.reindex(pd.date_range(seg.index[0], seg.index[-1], freq="D"))
+            roll = cal.rolling(f"{window}D", min_periods=1, center=True).mean()
 
-    ax.plot([], [], color="grey", alpha=0.55, linewidth=0.85, label="daily")
+            for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+                ax.plot(
+                    seg.index, seg[col], linewidth=0.75, alpha=0.38,
+                    color=style["color"], zorder=2.2, solid_capstyle="round"
+                )
+                ax.plot(
+                    roll.index, roll[col], linewidth=1.75, alpha=1,
+                    color=style["color"], zorder=3.2, solid_capstyle="round"
+                )
 
-    # Sync month ticks with the monthly chart and prevent stray end-year ticks
+        # Plot sparse data with markers (no rolling-avg)
+        else:
+            for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+                ax.plot(
+                    seg.index, seg[col], linewidth=0.75, alpha=0.35,
+                    color=style["color"], zorder=2.2, solid_capstyle="round"
+                )
+                ax.plot(
+                    seg.index, seg[col], linestyle="none", markersize=ms, alpha=1,
+                    zorder=3.4, **MARKER_STYLES[col]
+                )
+
+    # Snap xlim to full calendar months so every month tick matches the monthly chart
+    periods = cast(pd.PeriodIndex, monthly.index)
     ax.set_xlim(
-        float(mdates.date2num(pd.Timestamp(start) - pd.Timedelta(days=1))),
-        float(mdates.date2num(pd.Timestamp(end) + pd.Timedelta(days=1))),
+        float(mdates.date2num(periods[0].start_time)),
+        float(mdates.date2num(pd.Timestamp(periods[-1].end_time.date()))),
     )
+
+    title = (
+        f"Daily blood pressure ({window}-day rolling avg)"
+        if has_rolling else "Daily blood pressure"
+    )
+    style_axes(ax, daily, title, legend_size=FONT_TINY)
+
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=1))
     ax.xaxis.set_major_formatter(MonthYearFormatter())
-    if span_days <= 120:
-        ax.xaxis.set_minor_locator(mdates.DayLocator(bymonthday=15))
-        ax.tick_params(axis="x", which="minor", length=2.5)
 
-    style_axes(
-        ax, daily, f"Daily blood pressure ({window}-day rolling avg)",
-        legend_size=FONT_TINY
+    # Major grid
+    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+
+    label_size = FONT_TINY - 0.5 if span_days > 250 else FONT_SMALL
+    ax.tick_params(
+        axis="x",
+        which="major",
+        length=4.5 if span_days <= 120 else 3.5,
+        width=0.8,
+        pad=3.5,
+        labelsize=label_size,
     )
-    if span_days > 250:
-        ax.tick_params(axis="x", labelsize=FONT_TINY - 0.5)
+    if span_days <= 120:
+        ax.xaxis.set_minor_locator(mdates.DayLocator(bymonthday=(8, 16, 23)))
+        ax.tick_params(axis="x", which="minor", length=2.2, width=0.6)
 
-    # Fit all four legend entries on one tidy row, matching monthly chart order
-    handles, labels = ax.get_legend_handles_labels()
-    short = [
-        f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}"
-        if lbl.startswith("hypertension limit") else lbl for lbl in labels
-    ]
-    order = ["SYS", "DIA", "daily", f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}"]
-    ranked = sorted(zip(handles, short, strict=True), key=lambda p: order.index(p[1]))
-    handles, labels = zip(*ranked, strict=True)
+    # Build a compact legend matching rolling vs. marker-only mode
+    handles, labels = [], []
+    if has_rolling:
+        for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+            h, = ax.plot([], [], color=style["color"], linewidth=1.75)
+            handles.append(h)
+            labels.append(col.upper())
+        h_daily, = ax.plot([], [], color="grey", alpha=0.55, linewidth=0.85)
+        handles.append(h_daily)
+        labels.append("daily")
+    else:
+        for col in ("sys", "dia"):
+            h, = ax.plot([], [], linestyle="none", markersize=3.2, **MARKER_STYLES[col])
+            handles.append(h)
+            labels.append(col.upper())
+
+    raw_handles, raw_labels = ax.get_legend_handles_labels()
+    for h, lbl in zip(raw_handles, raw_labels, strict=True):
+        if lbl.startswith("hypertension limit"):
+            handles.append(h)
+            labels.append(f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}")
+            break
+
     ax.legend(
-        handles, labels, loc="upper right", ncols=4, fontsize=FONT_TINY,
+        handles, labels, loc="upper right", ncols=len(handles), fontsize=FONT_TINY,
         framealpha=0.92, columnspacing=0.9, handletextpad=0.4
     )
 
 
 #------------------------------------------------------------------------------
 # - Range bars: span DIA -> SYS instead of zero-based bars cut off at 60 mmHg.
+# - Caps: hlines match exact bar widths regardless of how many months are shown.
+# - Sparse months: dashed pale bars and muted labels mark < 25 % coverage.
 # - Shared y: hides left tick labels and ticks to pair cleanly with daily chart.
-# - Density: shrink caps, labels and tick fonts when many months share a chart.
 #------------------------------------------------------------------------------
 def draw_monthly_chart(ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame) -> None:
     """Draw one DIA–SYS range bar per month, with average values at its ends."""
     periods = cast(pd.PeriodIndex, monthly.index)
-    x = list(range(len(monthly)))
-    n = len(monthly)
+    n = len(periods)
     crowded = n > 8
     many = n > 6
-
-    ax.bar(
-        x, monthly["sys"] - monthly["dia"], bottom=monthly["dia"],
-        width=0.58 if crowded else 0.55, color=BAR_FILL, edgecolor="#808080",
-        linewidth=0.45, zorder=2
-    )
-
-    cap_size = 7.5 if crowded else (12 if many else 20)
+    width = 0.58 if crowded else 0.55
     label_size = FONT_TINY - 0.5 if crowded else (FONT_SMALL if many else FONT_LARGE)
 
-    for col, style, va, dy in (
-        ("sys", SYS_STYLE, "bottom", 3),
-        ("dia", DIA_STYLE, "top", -3),
-    ):
-        ax.plot(
-            x, monthly[col], linestyle="none", marker="_", markersize=cap_size,
-            markeredgewidth=2.0 if crowded else 2.4, color=style["color"],
-            label=col.upper(), zorder=3
+    first = date.fromisoformat(str(daily.index[0]))
+    last = date.fromisoformat(str(daily.index[-1]))
+
+    draw_limits(ax, zorder=1.5)
+    has_sparse = False
+    for i, (period_obj, row) in enumerate(monthly.iterrows()):
+        if pd.isna(row["days"]):
+            continue
+
+        period = cast(pd.Period, period_obj)
+        sparse = stats.is_sparse(
+            float(row["days"]),
+            max(period.start_time.date(), first),
+            min(period.end_time.date(), last),
         )
+        has_sparse |= sparse
 
-        for i, value in zip(x, monthly[col], strict=True):
-            if pd.isna(value):
-                continue
+        cx = i + 0.5
+        rect = Rectangle(
+            (cx - width / 2, float(row["dia"])),
+            width,
+            float(row["sys"] - row["dia"]),
+            facecolor=SPARSE_BAR_FILL if sparse else BAR_FILL,
+            edgecolor=SPARSE_BAR_EDGE if sparse else BAR_EDGE,
+            linestyle="--" if sparse else "-",
+            linewidth=0.55 if sparse else 0.45,
+            zorder=2.0,
+        )
+        ax.add_patch(rect)
 
+        for col, style, va, dy in (
+            ("sys", SYS_STYLE, "bottom", 3),
+            ("dia", DIA_STYLE, "top", -3),
+        ):
+            val = float(row[col])
+            ax.hlines(
+                val, cx - width / 2, cx + width / 2, color=style["color"],
+                linewidth=2.0 if crowded else 2.2, alpha=0.45 if sparse else 1.0,
+                zorder=3.0
+            )
             ax.annotate(
-                f"{round_half_up(value)}",
-                (i, value),
+                f"{round_half_up(val)}",
+                (cx, val),
                 xytext=(0, dy),
                 textcoords="offset points",
                 ha="center",
@@ -376,41 +430,66 @@ def draw_monthly_chart(ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame) -> 
                 fontsize=label_size,
                 weight="bold",
                 color=style["color"],
-                zorder=4,
+                alpha=0.55 if sparse else 1.0,
+                zorder=4.0,
                 bbox={
                     "facecolor": "white",
                     "edgecolor": "none",
-                    "pad": 0.5,
+                    "pad": 0.45,
                     "alpha": 0.88,
                 },
             )
-
-    draw_limits(ax, zorder=1.5)
 
     labels = [(
         f"{MONTHS[p.month - 1]}\n{p.year}"
         if i == 0 or p.month == 1 else MONTHS[p.month - 1]
     ) for i, p in enumerate(periods)]
-    ax.set_xticks(x, labels)
-    ax.set_xlim(-0.6, n - 0.4)
+    ax.set_xticks(list(range(n)), labels)
+    ax.set_xlim(0, n)
 
     style_axes(
         ax, daily, "Monthly average blood pressure", show_ylabel=False,
         legend_size=FONT_TINY
     )
-    ax.tick_params(axis="y", length=0, labelleft=False)
-    if crowded:
-        ax.tick_params(axis="x", labelsize=FONT_TINY - 0.5)
 
-    # Keep the legend compact and prevent wide cap markers inside it
-    handles, legend_labels = ax.get_legend_handles_labels()
-    short = [
-        f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}"
-        if lbl.startswith("hypertension limit") else lbl for lbl in legend_labels
-    ]
+    # Major grid
+    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
+
+    ax.tick_params(axis="y", length=0, labelleft=False)
+    ax.tick_params(
+        axis="x",
+        length=4.5 if n <= 5 else 3.5,
+        width=0.8,
+        pad=3.5,
+        labelsize=FONT_TINY - 0.5 if crowded else FONT_SMALL,
+    )
+
+    handles, legend_labels = [], []
+    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+        h, = ax.plot([], [], color=style["color"], linewidth=2.2)
+        handles.append(h)
+        legend_labels.append(col.upper())
+
+    raw_handles, raw_labels = ax.get_legend_handles_labels()
+    for h, lbl in zip(raw_handles, raw_labels, strict=True):
+        if lbl.startswith("hypertension limit"):
+            handles.append(h)
+            legend_labels.append(f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}")
+            break
+
+    if has_sparse:
+        handles.append(
+            Patch(
+                facecolor=SPARSE_BAR_FILL, edgecolor=SPARSE_BAR_EDGE, linestyle="--",
+                linewidth=0.8
+            )
+        )
+        legend_labels.append("sparse (<25 % days)")
+
     ax.legend(
-        handles, short, loc="upper right", ncols=3, fontsize=FONT_TINY,
-        markerscale=0.55, framealpha=0.92, columnspacing=1.0, handletextpad=0.4
+        handles, legend_labels, loc="upper right", ncols=len(handles),
+        fontsize=FONT_TINY, framealpha=0.92, columnspacing=0.9, handletextpad=0.4
     )
 
 
@@ -529,8 +608,9 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
 
     folder.reports.mkdir(parents=True, exist_ok=True)
     path = folder.reports / f"BP_report_{daily.index[0]}_to_{daily.index[-1]}.pdf"
+
     with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
-        # 1. Page 1: header, overview, shared-y side-by-side charts, monthly table
+        # Page 1
         fig = Figure(figsize=A4)
         draw_header(
             fig,
@@ -545,12 +625,14 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
             fig.add_axes((MARGIN_X, 0.766, CONTENT_W, 0.135)), summary, ov, start, end
         )
 
+        # Charts
         daily_ax = fig.add_axes((AXIS_LEFT, 0.460, 0.448, 0.262))
         monthly_ax = fig.add_axes((0.559, 0.460, RIGHT_EDGE - 0.559, 0.262),
                                   sharey=daily_ax)
-        draw_daily_chart(daily_ax, daily, start, end)
+        draw_daily_chart(daily_ax, daily, monthly, start, end)
         draw_monthly_chart(monthly_ax, daily, monthly)
 
+        # Monthly summary table
         draw_period_table(
             fig.add_axes((MARGIN_X, 0.095, CONTENT_W, 0.305)),
             daily,
@@ -559,11 +641,12 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
             period_label="Period",
             period_format="%Y-%b",
         )
+
         draw_footnote(fig, MARGIN_X)
         draw_footer(fig, MARGIN_X, RIGHT_EDGE, page=1, total=total)
         pdf.savefig(fig)
 
-        # 2. Continuation pages: daily averages in three columns
+        # Continuation pages: daily averages in three columns
         for n, page in enumerate(pages, start=2):
             fig = Figure(figsize=A4)
             draw_continuation_header(fig, profile, start, end)

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import matplotlib.dates as mdates
+import numpy as np
 import pandas as pd
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
@@ -59,15 +60,18 @@ SHADE_CMAP = LinearSegmentedColormap.from_list(
 )
 HEADER_FILL = "#dbe5f1"
 BAR_FILL = "#eeeeee"
+BAR_EDGE = "#808080"
+SPARSE_BAR_FILL = "#f7f7f7"
+SPARSE_BAR_EDGE = "#b0b0b0"
 SPARSE_TEXT = "#8a8a8a"
 RULE_COLOR = "#c8cfd6"
 
 # Dark red vs. medium blue print as dark vs. medium grey; markers differ too
-SYS_STYLE: dict[str, Any] = {"color": "#b2182b", "marker": "o"}
+SYS_STYLE: dict[str, Any] = {
+    "color": "#b2182b",
+}
 DIA_STYLE: dict[str, Any] = {
     "color": "#4393c3",
-    "marker": "s",
-    # "markerfacecolor": "white",
 }
 LIMIT_DASHES = (0, (8, 3))  # Long dashes: 8 pt line, 3 pt gap
 LIMIT_LINEWIDTH = 1.0  # Points; tweak here to make limit lines thinner/thicker
@@ -390,6 +394,14 @@ def y_limits(frame: pd.DataFrame) -> tuple[float, float]:
     low = min(Y_RANGE[0], float(frame[low_col].min()) - 5)
     high = max(Y_RANGE[1], float(frame[high_col].max()) + 5)
     return low, high
+
+
+def isolated_mask(series: pd.Series) -> np.ndarray:
+    """Return a mask of non-NaN points with NaN on both sides."""
+    valid = series.notna().to_numpy()
+    prev_ok = np.concatenate(([False], valid[:-1]))
+    next_ok = np.concatenate((valid[1:], [False]))
+    return valid & ~prev_ok & ~next_ok
 
 
 #------------------------------------------------------------------------------
