@@ -187,8 +187,8 @@
   <rect x="498" y="597" width="84" height="22" rx="11" fill="#1e293b"/>
   <text x="540" y="612" text-anchor="middle" class="cmd-text">bp report</text>
 
-  <rect x="702" y="597" width="76" height="22" rx="11" fill="#1e293b"/>
-  <text x="740" y="612" text-anchor="middle" class="cmd-text">bp trend</text>
+  <rect x="688" y="597" width="104" height="22" rx="11" fill="#1e293b"/>
+  <text x="740" y="612" text-anchor="middle" class="cmd-text">bp report -Y</text>
 
   <!-- Output 1: Terminal (green) -->
   <g filter="url(#card-shadow)">
@@ -236,7 +236,7 @@
   </g>
   <text x="686" y="663" class="card-title" fill="#78350f">Trend PDF</text>
   <text x="664" y="683" class="card-sub" font-size="10.2" fill="#92400e">Long-term · multi-year trend</text>
-  <text x="664" y="698" class="card-path" font-size="9.5" fill="#92400e">reports/BP_trend_*.pdf</text>
+  <text x="660" y="698" class="card-path" font-size="8.2" fill="#92400e">reports/BP_report_yearly_*.pdf</text>
 
   <!-- ===================================================================== -->
   <!-- CROSS-SECTION CONNECTORS (drawn above section frames for crisp arrows)-->

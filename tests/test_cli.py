@@ -272,17 +272,23 @@ def test_demo_flag(tmp_path: Path) -> None:
 
 
 #------------------------------------------------------------------------------
-# bp stats, report and trend
+# bp stats and bp report
 #------------------------------------------------------------------------------
+PREV_YEAR = date.today().year - 1
+
+
 @pytest.mark.parametrize(
     "args",
     [
         [],
-        ["-D", "--last", "14"],
-        ["-M", "--last", "12"],
+        ["-D", "-n", "14"],
+        ["-D", "--count", "14"],
+        ["-M", "-n", "12"],
+        ["-M", "--from", str(PREV_YEAR), "-n", "6"],
+        ["-M", "--to", str(PREV_YEAR), "-n", "6"],
         ["-Q"],
         ["-Y"],
-        ["--from", "2026-06-01", "--to", "2026-08-31"],
+        ["--from", f"{PREV_YEAR}-06-01", "--to", f"{PREV_YEAR}-08-31"],
     ],
     ids=lambda args: " ".join(args) or "dashboard",
 )
@@ -317,25 +323,81 @@ def test_stats_export_needs_view(home: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "args",
-    [["report"], ["report", "-n", "30"], ["trend"], ["trend", "--from", "2026"]],
-    ids=" ".join,
+    ("args", "expected_name"),
+    [
+        (["report"], None),
+        (["report", "-n", "3"], None),
+        (
+            ["report", "--from", str(PREV_YEAR)],
+            f"BP_report_{PREV_YEAR}-01_to_{PREV_YEAR}-12.pdf",
+        ),
+        (
+            ["report", "--from", f"{PREV_YEAR}-03", "-n", "3"],
+            f"BP_report_{PREV_YEAR}-03_to_{PREV_YEAR}-05.pdf",
+        ),
+        (
+            ["report", "--to", str(PREV_YEAR), "-n", "6"],
+            f"BP_report_{PREV_YEAR}-07_to_{PREV_YEAR}-12.pdf",
+        ),
+        (["report", "-Y"], None),
+        (
+            ["report", "-Y", "--from",
+             str(PREV_YEAR - 1), "-n", "2"],
+            f"BP_report_yearly_{PREV_YEAR - 1}_to_{PREV_YEAR}.pdf",
+        ),
+        (["report", "-Y", "-n", "3"], None),
+    ],
+    ids=lambda item: " ".join(item) if isinstance(item, list) else (item or "auto"),
 )
-def test_pdf_commands(home: Path, args: list[str]) -> None:
+def test_pdf_commands(home: Path, args: list[str], expected_name: str | None) -> None:
     result = bp(home, *args)
 
     assert result.returncode == 0, result.stderr
     pdf = Path(result.stdout.strip())
     assert pdf.parent == (home / "reports").resolve()
+    if expected_name is not None:
+        assert pdf.name == expected_name
+    elif "-Y" in args:
+        assert pdf.name.startswith("BP_report_yearly_")
+    else:
+        assert pdf.name.startswith("BP_report_") and "yearly" not in pdf.name
     assert pdf.read_bytes().startswith(b"%PDF")
 
 
-@pytest.mark.parametrize("command", ["stats", "report"])
-def test_period_starts_after_end(home: Path, command: str) -> None:
-    result = bp(home, command, "--from", "2026-06-10", "--to", "2026-06-01")
+def test_report_filename_uses_requested_period(tmp_path: Path) -> None:
+    bp(tmp_path, "add", "130/82", "-d", "2025-02-15", "-t", "08:00")
+    bp(tmp_path, "add", "128/80", "-d", "2025-11-10", "-t", "08:00")
+    bp(tmp_path, "add", "129/81", "-d", "2026-01-10", "-t", "08:00")
 
-    assert result.returncode == 1
-    assert "is after the end of the period" in result.stderr
+    result = bp(tmp_path, "report", "--from", "2025")
+
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()).name == "BP_report_2025-01_to_2025-12.pdf"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected_error"),
+    [
+        (["stats", "--from", f"{PREV_YEAR}-06-10", "--to", f"{PREV_YEAR}-06-01"
+          ], "is after the end of the period"),
+        (["report", "--from", f"{PREV_YEAR}-06", "--to", f"{PREV_YEAR}-03"
+          ], "is after the end of the period"),
+        (["report", "--from", f"{PREV_YEAR}-06-01"], "not a month or year"),
+        (["report", "-Y", "--from", f"{PREV_YEAR}-03"], "four-digit years"),
+        (["report", "--from",
+          str(PREV_YEAR - 1), "--to",
+          str(PREV_YEAR), "-n", "6"], "cannot all be combined"),
+        (["stats", "--from",
+          str(PREV_YEAR - 1), "--to",
+          str(PREV_YEAR), "-n", "6"], "cannot all be combined"),
+    ],
+    ids=lambda item: " ".join(item) if isinstance(item, list) else "err",
+)
+def test_invalid_periods(home: Path, args: list[str], expected_error: str) -> None:
+    result = bp(home, *args)
+
+    assert result.returncode != 0
+    assert expected_error in result.stderr
 
 
 def test_stats_without_readings(tmp_path: Path) -> None:
@@ -354,7 +416,7 @@ def test_help_without_data_dir(option: str) -> None:
     assert result.stdout
 
 
-@pytest.mark.parametrize("command", ["import", "stats", "report", "trend"])
+@pytest.mark.parametrize("command", ["import", "stats", "report"])
 def test_commands_without_data_dir(command: str) -> None:
     result = bp("", command)
 

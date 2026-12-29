@@ -18,8 +18,10 @@ from bp_report import data
 
 # Day and month without a year, e.g. "13/12", "13.12." or "13-12"
 DAY_MONTH = re.compile(r"(\d{1,2})[./-](\d{1,2})\.?")
+YEAR = re.compile(r"\d{4}")
+YEAR_MONTH = re.compile(r"(\d{4})-(\d{2})")
 
-REPORT_DAYS = 90  # Default period of `bp report`, like the dashboard's longest
+REPORT_MONTHS = 12  # Default period of monthly `bp report`
 DEMO_HELP = "Use the demo data folder instead of `BP_HOME`"
 
 
@@ -52,11 +54,69 @@ def loose_date(text: str) -> str:
     return parsed
 
 
-def year(text: str) -> int:
-    """Validate a four-digit year."""
-    if not (text.isdigit() and len(text) == 4):
-        raise argparse.ArgumentTypeError(f"not a four-digit year: '{text}'")
-    return int(text)
+def _parse_year_month(value: str, is_end: bool) -> str | None:
+    """
+    Parse YYYY or YYYY-MM into an ISO boundary date, or None if unmatched.
+
+    Args:
+        value:  Stripped CLI date string.
+        is_end: True to return the last day of the period; False for the first.
+    Returns:
+        ISO YYYY-MM-DD date if value matches YYYY or YYYY-MM, else None.
+    Raises:
+        argparse.ArgumentTypeError: If year < 1900 or month is outside 1–12.
+    """
+    if YEAR.fullmatch(value):
+        if int(value) < 1900:
+            raise argparse.ArgumentTypeError(f"year must be 1900 or later: '{value}'")
+        return f"{value}-12-31" if is_end else f"{value}-01-01"
+
+    if match := YEAR_MONTH.fullmatch(value):
+        yr, month = int(match[1]), int(match[2])
+        if yr < 1900 or not 1 <= month <= 12:
+            raise argparse.ArgumentTypeError(
+                f"not a month: '{value}' (use YYYY-MM or YYYY)"
+            )
+        if is_end:
+            return pd.Period(value, "M").end_time.date().isoformat()
+        return f"{value}-01"
+
+    return None
+
+
+def stats_start(text: str) -> str:
+    """Validate a stats --from bound (YYYY, YYYY-MM or loose date) as ISO start."""
+    value = text.strip()
+    if (boundary := _parse_year_month(value, is_end=False)) is not None:
+        return boundary
+    return loose_date(value)
+
+
+def stats_end(text: str) -> str:
+    """Validate a stats --to bound (YYYY, YYYY-MM or loose date) as ISO end."""
+    value = text.strip()
+    if (boundary := _parse_year_month(value, is_end=True)) is not None:
+        return boundary
+    return loose_date(value)
+
+
+def report_period(text: str) -> str:
+    """
+    Validate a report period bound as YYYY or YYYY-MM.
+
+    Args:
+        text: Raw CLI period string.
+    Returns:
+        Stripped YYYY or YYYY-MM string.
+    Raises:
+        argparse.ArgumentTypeError: If text is not a valid YYYY or YYYY-MM.
+    """
+    value = text.strip()
+    if _parse_year_month(value, is_end=False) is None:
+        raise argparse.ArgumentTypeError(
+            f"not a month or year: '{text}' (use YYYY-MM or YYYY)"
+        )
+    return value
 
 
 def positive_int(text: str) -> int:
@@ -122,35 +182,37 @@ class Parser(argparse.ArgumentParser):
 
 
 #------------------------------------------------------------------------------
-# - No default on --last: argparse cannot tell a default from a typed value,
-#   so setting one would miss conflicts with --from.
+# - No mutual exclusion between --from and -n: cli.py rejects all three of
+#   --from, --to, and --count together instead.
 #------------------------------------------------------------------------------
 def add_period(
-    parser: argparse.ArgumentParser, from_default: str | None, last_help: str
+    parser: argparse.ArgumentParser,
+    from_type,
+    to_type,
+    metavar: str,
+    from_help: str,
+    to_help: str,
+    count_help: str,
 ) -> None:
     """
-    Add the shared period options (--from, -n/--last, --to) to a subparser.
+    Add period options (--from, --to, -n/--count) to a subparser.
 
     Args:
-        parser:       Subparser to configure (used by stats and report).
-        from_default: Default label appended to --from help, or None to omit.
-        last_help:    Help text for -n/--last.
+        parser:     Subparser to configure (used by stats and report).
+        from_type:  Validator for --from.
+        to_type:    Validator for --to.
+        metavar:    Metavar shown for --from and --to.
+        from_help:  Help text for --from.
+        to_help:    Help text for --to.
+        count_help: Help text for -n/--count.
     """
-    from_help = "First day, e.g. 2026-06-15 or 15/6"
-    if from_default:
-        from_help += f" (default: {from_default})"
-
     period = parser.add_argument_group("period")
-    start = period.add_mutually_exclusive_group()
-    start.add_argument(
-        "--from", dest="start", type=loose_date, metavar="DATE", help=from_help
-    )
-    start.add_argument(
-        "-n", "--last", dest="last_n", type=positive_int, metavar="N", help=last_help
-    )
     period.add_argument(
-        "--to", dest="end", type=loose_date, metavar="DATE",
-        help="Last day (default: last reading)"
+        "--from", dest="start", type=from_type, metavar=metavar, help=from_help
+    )
+    period.add_argument("--to", dest="end", type=to_type, metavar=metavar, help=to_help)
+    period.add_argument(
+        "-n", "--count", dest="count", type=positive_int, metavar="N", help=count_help
     )
 
 
@@ -270,7 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     #--------------------------------------------------------------------------
-    # bp stats [--from DATE | -n N] [--to DATE] [-D | -M | -Q | -Y] [--csv | --xlsx]
+    # bp stats [--from DATE] [--to DATE] [-n N] [-D | -M | -Q | -Y] [--csv | --xlsx]
     #--------------------------------------------------------------------------
     p = commands.add_parser(
         "stats",
@@ -286,15 +348,23 @@ def build_parser() -> argparse.ArgumentParser:
             """\
             examples:
               bp stats
-              bp stats -M --from 2026-01-01
-              bp stats -D --last 14
-              bp stats -M -n 12
+              bp stats -M --from 2026
+              bp stats -D -n 14
+              bp stats -M --from 2026 -n 6
               bp stats -M -n 12 --xlsx"""
         ),
     )
     add_period(
-        p, from_default="first reading",
-        last_help="Last N days, months, quarters or years, matching the view"
+        p,
+        from_type=stats_start,
+        to_type=stats_end,
+        metavar="DATE",
+        from_help=(
+            "First day, month or year, e.g. 2026-06-15, 2026-06 or 2026 "
+            "(default: first reading)"
+        ),
+        to_help="Last day, month or year, inclusive (default: last reading)",
+        count_help="Number of days, months, quarters or years, matching the view",
     )
 
     # One view at a time, stored as its pandas period alias ("D" for days)
@@ -328,55 +398,55 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     #--------------------------------------------------------------------------
-    # bp report [--from DATE | -n N] [--to DATE]
+    # bp report [-M | -Y] [--from PERIOD] [--to PERIOD] [-n N]
     #--------------------------------------------------------------------------
     p = commands.add_parser(
         "report",
-        help=f"Create a PDF report for a period (default: last {REPORT_DAYS} days)",
+        help="Create a monthly or yearly PDF report",
         description=dedent(
             f"""\
-            Create a PDF report with charts and a table of daily averages, saved as
-            `reports/BP_report_<first>_to_<last>.pdf`. Without options, it covers
-            the last {REPORT_DAYS} days up to the last reading."""
+            Create a monthly PDF report with daily and monthly charts, a monthly
+            summary table, and daily averages, saved as
+            `reports/BP_report_<first>_to_<last>.pdf` (default: {REPORT_MONTHS} months).
+
+            With `-Y`/`--yearly`, create a long-term yearly PDF report with a rolling
+            trend chart, quarterly averages, and a yearly summary table, saved as
+            `reports/BP_report_yearly_<first>_to_<last>.pdf` (default: all years)."""
         ),
         epilog=dedent(
             """\
             examples:
               bp report
-              bp report -n 30
-              bp report --from 2026-06-01"""
-        ),
-    )
-    add_period(p, from_default=None, last_help=f"Last N days (default: {REPORT_DAYS})")
-
-    #--------------------------------------------------------------------------
-    # bp trend [--from YEAR] [--to YEAR]
-    #--------------------------------------------------------------------------
-    p = commands.add_parser(
-        "trend",
-        help="Create a PDF report of the long-term trend",
-        description=dedent(
-            """\
-            Create a one-page PDF of the long-term trend with quarterly averages and
-            a yearly table, saved as `reports/BP_trend_<first>_to_<last>.pdf`.
-            Without options, it covers all years with readings."""
-        ),
-        epilog=dedent(
-            """\
-            examples:
-              bp trend
-              bp trend --from 2023"""
+              bp report -n 6
+              bp report --from 2025
+              bp report --from 2026-03 -n 3
+              bp report -Y
+              bp report -Y --from 2020
+              bp report -Y -n 5"""
         ),
     )
 
-    period = p.add_argument_group("period")
-    period.add_argument(
-        "--from", dest="first", type=year, metavar="YEAR",
-        help="First year (default: year of the first reading)"
+    view = p.add_argument_group("view").add_mutually_exclusive_group()
+    view.add_argument(
+        "-M", "--monthly", dest="freq", action="store_const", const="M",
+        help="Monthly report (default)"
     )
-    period.add_argument(
-        "--to", dest="last", type=year, metavar="YEAR",
-        help="Last year (default: year of the last reading)"
+    view.add_argument(
+        "-Y", "--yearly", dest="freq", action="store_const", const="Y",
+        help="Long-term yearly report"
+    )
+
+    add_period(
+        p,
+        from_type=report_period,
+        to_type=report_period,
+        metavar="PERIOD",
+        from_help="First month or year, e.g. 2026-03 or 2026",
+        to_help="Last month or year, inclusive (default: last reading)",
+        count_help=(
+            f"Number of months (default: {REPORT_MONTHS}) or years with `-Y` "
+            "(default: all)"
+        ),
     )
 
     #--------------------------------------------------------------------------

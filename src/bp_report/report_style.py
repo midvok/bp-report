@@ -1,7 +1,7 @@
 """
 Theme constants and table shading definitions for PDF reports.
 
-Shared by `report_common.py`, `report.py` and `trend.py` so page geometry,
+Shared by `report_common.py`, `report.py` and `report_yearly.py` so page geometry,
 font sizes, colors, series markers and chart defaults live in one typed place.
 """
 

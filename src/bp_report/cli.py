@@ -8,9 +8,8 @@ Usage:
     bp [-h] [-V] [--demo] COMMAND ...
     bp import [--source NAME] [FILE ...]
     bp add SYS/DIA [PULSE] [-d DATE] [-t HH:MM]
-    bp stats [--from DATE | --last N] [--to DATE] [-D | -M | -Q | -Y] [--csv | --xlsx]
-    bp report [--from DATE | --last N] [--to DATE]
-    bp trend [--from YEAR] [--to YEAR]
+    bp stats [--from DATE] [--to DATE] [-n N] [-D | -M | -Q | -Y] [--csv | --xlsx]
+    bp report [-M | -Y] [--from PERIOD] [--to PERIOD] [-n N]
     bp demo
 
 Options:
@@ -22,17 +21,16 @@ Commands:
     import  Merge CSV or XLSX files, e.g. OMRON exports, into `bp.csv`
     add     Add one reading by hand
     stats   Show statistics in the terminal, or export to CSV or XLSX
-    report  Create a PDF report for a period (default: last 90 days)
-    trend   Create a PDF report of the long-term trend
+    report  Create a monthly or yearly PDF report
     demo    Reset the demo data folder with fresh synthetic readings
 
 Examples:
     bp import                     # Import all files from data/inbox/
     bp add 132/84 72              # Add one reading with pulse, dated now
     bp stats                      # Print the terminal dashboard
-    bp stats -M --last 12 --xlsx  # Export last 12 months to XLSX
-    bp report --last 90           # Write a 90-day PDF visit report
-    bp trend --from 2023          # Write a long-term trend PDF from 2023
+    bp stats -M -n 12 --xlsx      # Export last 12 months to XLSX
+    bp report                     # Write a 12-month PDF report
+    bp report -Y --from 2023      # Write a long-term yearly PDF from 2023
 
 Run `bp COMMAND -h` for help on a command.
 Data is read from and saved to `BP_HOME` (environment variable or `.env`).
@@ -42,16 +40,16 @@ The file formats are specified in `docs/data-format.md`.
 import shutil
 import sys
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from rich.text import Text
 
-from bp_report import console, data, demo, export, report, stats, trend
+from bp_report import console, data, demo, export, report, report_yearly, stats
 from bp_report import messages as msg
-from bp_report.cli_args import REPORT_DAYS, build_parser
+from bp_report.cli_args import REPORT_MONTHS, build_parser
 from bp_report.datadir import DataDir, DataDirError
 
 
@@ -315,15 +313,15 @@ def cmd_add(
 #------------------------------------------------------------------------------
 # CMD STATS
 #------------------------------------------------------------------------------
-# - Rolling window: --last counts back in calendar units of the view, so
-#   missing days shrink the row count and the latest period may be partial.
+# - Span: --count counts in calendar units of the view (forward from --from,
+#   otherwise backward from --to or the last reading).
 #------------------------------------------------------------------------------
 def cmd_stats(
     folder: DataDir,
     start: str | None,
     end: str | None,
     freq: str | None,
-    last_n: int | None,
+    count: int | None,
     fmt: str | None,
 ) -> None:
     """
@@ -334,20 +332,27 @@ def cmd_stats(
         start:  First ISO date (inclusive), or None for the first reading.
         end:    Last ISO date (inclusive), or None for the last reading.
         freq:   View alias ("D", "M", "Q", "Y"), or None for dashboard/daily.
-        last_n: Number of trailing units (matching freq, default days).
+        count:  Number of units (matching freq, default days) to include.
         fmt:    Export format ("csv" or "xlsx"), or None for terminal output.
     """
+    if start and end and count:
+        msg.die("`--from`, `--to`, and `--count` cannot all be combined.")
+
     master = load_readings(folder)
-    if not (start or end or freq or last_n):
+    if not (start or end or freq or count):
         if fmt:
             msg.die(f"`--{fmt}` needs a period or a view, e.g. `bp stats -M --{fmt}`.")
 
         console.OUT.print(console.dashboard(master, folder.master))
         return
 
-    if last_n:
-        end = end or str(master["date"].max())
-        start = last_start(end, freq or "D", last_n)
+    if count:
+        unit = freq or "D"
+        if start:
+            end = period_end(start, unit, count)
+        else:
+            end = end or str(master["date"].max())
+            start = period_start(end, unit, count)
 
     check_period(start, end)
     daily = stats.daily_means(master, start, end)
@@ -384,42 +389,164 @@ def load_readings(folder: DataDir) -> pd.DataFrame:
     return master
 
 
-def last_start(end: str, freq: str, count: int) -> str:
-    """Return the first day of the last count periods (D, M, Q or Y) up to end."""
+def period_start(end: str, freq: str, count: int) -> str:
+    """Return the first day of the count periods (D, M, Q or Y) ending at end."""
     first = pd.Period(end, freq) - (count - 1)
     return first.start_time.date().isoformat()
+
+
+def period_end(start: str, freq: str, count: int) -> str:
+    """Return the last day of the count periods (D, M, Q or Y) starting at start."""
+    last = pd.Period(start, freq) + (count - 1)
+    return last.end_time.date().isoformat()
+
+
+def parse_month(text: str, is_end: bool) -> pd.Period:
+    """Parse YYYY or YYYY-MM into a monthly Period (Jan/Dec for year-only)."""
+    if len(text) == 4:
+        return pd.Period(f"{text}-{'12' if is_end else '01'}", "M")
+    return pd.Period(text, "M")
+
+
+def parse_year(text: str) -> pd.Period:
+    """Parse a four-digit year string into a yearly Period."""
+    if len(text) != 4:
+        msg.die(f"Yearly reports take four-digit years (YYYY), not '{text}'.")
+    return pd.Period(text, "Y")
+
+
+def resolve_months(
+    start_raw: str | None,
+    end_raw: str | None,
+    count: int | None,
+    last_date: str,
+) -> tuple[pd.Period, pd.Period]:
+    """
+    Resolve inclusive (first_month, last_month) for a monthly PDF report.
+
+    Args:
+        start_raw: Raw --from period (YYYY or YYYY-MM), or None.
+        end_raw:   Raw --to period (YYYY or YYYY-MM), or None.
+        count:     Number of months from -n/--count, or None.
+        last_date: ISO date of the latest reading in the master table.
+    Returns:
+        Inclusive (first_month, last_month) monthly Period pair.
+    """
+    if start_raw and end_raw and count:
+        msg.die("`--from`, `--to`, and `--count` cannot all be combined.")
+
+    last_data = pd.Period(last_date, "M")
+    if start_raw and end_raw:
+        first_m = parse_month(start_raw, is_end=False)
+        last_m = parse_month(end_raw, is_end=True)
+    elif start_raw and count:
+        first_m = parse_month(start_raw, is_end=False)
+        last_m = first_m + (count - 1)
+    elif end_raw and count:
+        last_m = parse_month(end_raw, is_end=True)
+        first_m = last_m - (count - 1)
+    elif start_raw:
+        first_m = parse_month(start_raw, is_end=False)
+        last_m = min(first_m + (REPORT_MONTHS - 1), last_data)
+    elif end_raw:
+        last_m = parse_month(end_raw, is_end=True)
+        first_m = last_m - (REPORT_MONTHS - 1)
+    else:
+        last_m = last_data
+        first_m = last_m - ((count or REPORT_MONTHS) - 1)
+
+    if first_m > last_m:
+        msg.die(f"`--from {first_m}` is after the end of the period, {last_m}.")
+    return first_m, last_m
+
+
+def resolve_years(
+    start_raw: str | None,
+    end_raw: str | None,
+    count: int | None,
+    first_date: str,
+    last_date: str,
+) -> tuple[int, int]:
+    """
+    Resolve inclusive (first_year, last_year) for a yearly PDF report.
+
+    Args:
+        start_raw:  Raw --from year (YYYY), or None.
+        end_raw:    Raw --to year (YYYY), or None.
+        count:      Number of years from -n/--count, or None.
+        first_date: ISO date of the earliest reading in the master table.
+        last_date:  ISO date of the latest reading in the master table.
+    Returns:
+        Inclusive (first_year, last_year) integer pair.
+    """
+    if start_raw and end_raw and count:
+        msg.die("`--from`, `--to`, and `--count` cannot all be combined.")
+
+    first_data = pd.Period(first_date, "Y")
+    last_data = pd.Period(last_date, "Y")
+    if start_raw and end_raw:
+        first_y = parse_year(start_raw)
+        last_y = parse_year(end_raw)
+    elif start_raw and count:
+        first_y = parse_year(start_raw)
+        last_y = first_y + (count - 1)
+    elif end_raw and count:
+        last_y = parse_year(end_raw)
+        first_y = last_y - (count - 1)
+    elif start_raw:
+        first_y = parse_year(start_raw)
+        last_y = last_data
+    elif end_raw:
+        first_y = first_data
+        last_y = parse_year(end_raw)
+    elif count:
+        last_y = last_data
+        first_y = last_y - (count - 1)
+    else:
+        first_y = first_data
+        last_y = last_data
+
+    if first_y > last_y:
+        msg.die(f"`--from {first_y}` is after the end of the period, {last_y}.")
+    return first_y.year, last_y.year
 
 
 #------------------------------------------------------------------------------
 # CMD REPORT
 #------------------------------------------------------------------------------
 def cmd_report(
-    folder: DataDir, start: str | None, end: str | None, last_n: int | None
+    folder: DataDir,
+    start_raw: str | None,
+    end_raw: str | None,
+    freq: str | None,
+    count: int | None,
 ) -> None:
-    """Write the PDF report and print its path."""
+    """Write the monthly or yearly PDF report and print its path."""
     master = load_readings(folder)
-    end = end or str(master["date"].max())
-    start = start or last_start(end, "D", last_n or REPORT_DAYS)
-    check_period(start, end)
 
     try:
-        console.OUT.print(
-            msg.file_link(report.build(master, start, end, folder)), soft_wrap=True
-        )
-    except ValueError as err:
-        msg.die(str(err))
+        if freq == "Y":
+            first_year, last_year = resolve_years(
+                start_raw,
+                end_raw,
+                count,
+                str(master["date"].min()),
+                str(master["date"].max()),
+            )
+            path = report_yearly.build(master, first_year, last_year, folder)
+        else:
+            first_m, last_m = resolve_months(
+                start_raw, end_raw, count, str(master["date"].max())
+            )
+            start = first_m.start_time.date().isoformat()
+            month_end = last_m.end_time.date().isoformat()
 
+            # Clamp an in-progress current month so future days don't cut coverage
+            today = date.today().isoformat()
+            end = today if start <= today < month_end else month_end
+            path = report.build(master, start, end, folder)
 
-#------------------------------------------------------------------------------
-# CMD TREND
-#------------------------------------------------------------------------------
-def cmd_trend(folder: DataDir, first: int | None, last: int | None) -> None:
-    """Write the long-term trend report and print its path."""
-    try:
-        console.OUT.print(
-            msg.file_link(trend.build(load_readings(folder), first, last, folder)),
-            soft_wrap=True,
-        )
+        console.OUT.print(msg.file_link(path), soft_wrap=True)
     except ValueError as err:
         msg.die(str(err))
 
@@ -492,11 +619,9 @@ def main() -> None:
         case "add":
             cmd_add(folder, args.reading, args.pulse, args.day, args.clock)
         case "stats":
-            cmd_stats(folder, args.start, args.end, args.freq, args.last_n, args.fmt)
+            cmd_stats(folder, args.start, args.end, args.freq, args.count, args.fmt)
         case "report":
-            cmd_report(folder, args.start, args.end, args.last_n)
-        case "trend":
-            cmd_trend(folder, args.first, args.last)
+            cmd_report(folder, args.start, args.end, args.freq, args.count)
 
 
 if __name__ == "__main__":

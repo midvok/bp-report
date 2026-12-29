@@ -24,12 +24,12 @@ package "3. Analyze & report (read-only)" {
     rectangle "**Terminal** (console.py)\nOverview dashboard & period tables\ndashboard · daily_view · period_view" as Terminal $OK
     file "**Spreadsheets** (export.py)\nExported CSV or XLSX stats\nreports/BP_stats_*" as Export
     file "**Report PDF** (report.py)\nShort-term · charts & daily table\nreports/BP_report_*.pdf" as Report
-    file "**Trend PDF** (trend.py)\nLong-term · multi-year trend\nreports/BP_trend_*.pdf" as Trend
+    file "**Trend PDF** (report_yearly.py)\nLong-term · multi-year trend\nreports/BP_report_yearly_*.pdf" as Trend
 
     Stats --> Terminal : bp stats
     Stats --> Export : bp stats\n~--csv / ~--xlsx
     Stats --> Report : bp report
-    Stats --> Trend : bp trend
+    Stats --> Trend : bp report -Y
 }
 
 file "**Patient profile**\nprofile.toml · optional PDF header\n(report.load_profile)" as Profile

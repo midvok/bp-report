@@ -1,8 +1,8 @@
 """
 Shared styles, formatting helpers and drawing primitives for PDF reports.
 
-Used by both `report.py` (A4 portrait visit report) and `trend.py` (A4
-portrait long-term report) so page geometry, colors, scales, date formats,
+Used by both `report.py` (A4 portrait monthly report) and `report_yearly.py` (A4
+portrait long-term yearly report) so page geometry, colors, scales, date formats,
 summary tables and hypertension limit lines stay consistent across every PDF.
 """
 

@@ -62,11 +62,11 @@ The daily averages are kept at **_full precision_** in this step; rounding happe
 
 Months, quarters and years use the same mean of daily averages, grouped by calendar period. Periods without readings are kept as **empty rows**, so the charts show a gap instead of joining distant values with a straight line.
 
-In the visit report's monthly chart, each bar spans from the monthly DIA average to the monthly SYS average. The bar shows the two averages, **_not their spread_**; its length is the average pulse pressure (SYS − DIA). Sparse months below 25 % coverage are dimmed with a dashed border, matching the quarterly range bars in `bp trend` (which also show the measured-day count inside each bar).
+In the monthly report's monthly chart, each bar spans from the monthly DIA average to the monthly SYS average. The bar shows the two averages, **_not their spread_**; its length is the average pulse pressure (SYS − DIA). Sparse months below 25 % coverage are dimmed with a dashed border, matching the quarterly range bars in `bp report -Y` (which also show the measured-day count inside each bar).
 
 ### Rolling average
 
-The daily chart in `bp report` overlays a **centered rolling average** on top of the faint daily averages so short-term drift stands out from day-to-day noise. The window length $W$ adapts to the report span: **7 calendar days** for periods up to 120 days, and **14 calendar days** for longer periods.
+The daily chart in `bp report` overlays a **centered rolling average** on top of the faint daily averages so short-term drift stands out from day-to-day noise. The window length $W$ adapts to the report span: **7 calendar days** for periods up to 4 months, and **14 calendar days** for longer periods.
 
 For each calendar day $d$, the rolling average $\hat{x}_d$ is the mean of the daily averages $\bar{x}_t$ of all measured days $t \in M$ that fall inside the centered window $W_d$:
 
@@ -80,7 +80,7 @@ Because it averages daily averages, **_each measured day still counts once_** re
 - **Edges (`min_periods=1`)**: partial windows are averaged whenever at least one measured day falls inside them, so the line starts and ends right at the data edges instead of leaving blank lead-in and lead-out gaps (edge points therefore average fewer days than interior points).
 - **Gap breaks**: `bp report` splits readings into segments wherever consecutive measured days are more than **5 days** apart (7-day window) or **8 days** apart (14-day window), so the curve **_never bridges long gaps_** such as holidays. Short or sparse segments (shorter than $2W$ calendar days, fewer than $W$ measured days, or below 35 % measured-day coverage) are drawn as markers with faint connecting lines instead of a rolling average.
 
-The long-term chart in `bp trend` uses the same centered rolling calculation with longer windows: **30 calendar days** for spans up to 550 days (~18 months) and **90 calendar days** for longer spans, breaking across unmeasured gaps longer than **21** or **45 days** respectively. To keep multi-year vector PDFs compact without losing visual detail, `bp trend` plots every 7th day along with exact start/end dates and gap boundaries (an optional two-pass smoothing flag tapers the boxcar edges when enabled in code).
+The long-term chart in `bp report -Y` uses the same centered rolling calculation with longer windows: **30 calendar days** for spans up to 550 days (~18 months) and **90 calendar days** for longer spans, breaking across unmeasured gaps longer than **21** or **45 days** respectively. To keep multi-year vector PDFs compact without losing visual detail, `bp report -Y` plots every 7th day along with exact start/end dates and gap boundaries (an optional two-pass smoothing flag tapers the boxcar edges when enabled in code).
 
 ## Spread
 
@@ -152,7 +152,7 @@ $$
 
 Rounding half up is used in:
 
-- **Daily table**: the SYS and DIA averages in the visit report.
+- **Daily table**: the SYS and DIA averages in the monthly report.
 - **Monthly chart**: the value labels at the ends of each bar.
 - **Trend table**: the percentile 25–75 ranges.
 
@@ -168,7 +168,7 @@ $$
 
 | Table                 | SYS range | DIA range |
 | :-------------------- | :-------- | :-------- |
-| Daily (visit report)  | 110–160   | 70–100    |
+| Daily (monthly report) | 110–160   | 70–100    |
 | Yearly (trend report) | 120–150   | 75–95     |
 
 **Why**:

@@ -20,8 +20,8 @@ This document explains how the **bp** codebase works: the data flow through its 
 | `export.py`   | Spreadsheet export of `bp stats` views to CSV and XLSX                                 |
 | `report_style.py`  | Shared PDF theme dataclasses (page layout, fonts, palette, series, shading)            |
 | `report_common.py` | Shared PDF drawing primitives (header, period table, grid, legend, footer, rich text)  |
-| `report.py`        | A4 portrait visit PDF report (overview KPIs, charts, monthly and daily tables)         |
-| `trend.py`         | A4 portrait long-term PDF report (rolling trend, quarterly bars, and yearly table)     |
+| `report.py`        | A4 portrait monthly PDF report (overview KPIs, charts, monthly and daily tables)       |
+| `report_yearly.py` | A4 portrait long-term yearly PDF report for `bp report -Y` (trend, quarterly, yearly)  |
 | `demo.py`     | Deterministic generator for the 8-year synthetic demo dataset (`bp demo` / `--demo`)   |
 
 ## Libraries used
@@ -36,7 +36,7 @@ This document explains how the **bp** codebase works: the data flow through its 
 | **python-dotenv**     | Loading `BP_HOME` from `.env` (repo root or user config)       | Keeps private data paths out of the code                                             |
 | **platformdirs**      | Finding the user config folder and demo cache folder           | Handles Linux, macOS, and Windows paths portably                                     |
 | **tomllib** (stdlib)  | Reading `profile.toml`                                         | Built into Python, no extra dependency                                               |
-| **argparse** (stdlib) | CLI commands and options                                       | Built into Python and sufficient for six subcommands                                 |
+| **argparse** (stdlib) | CLI commands and options                                       | Built into Python and sufficient for five subcommands                                |
 
 A dedicated PDF library such as **ReportLab** or **WeasyPrint** would give finer control over text layout, but needs a second tool for the charts. With **matplotlib** the whole page, including the tables, is one figure, and everything is placed in the same coordinates.
 

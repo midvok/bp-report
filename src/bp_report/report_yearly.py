@@ -418,7 +418,10 @@ def build(
 
     # 3. Save the page
     folder.reports.mkdir(parents=True, exist_ok=True)
-    path = folder.reports / f"BP_trend_{daily.index[0][:4]}_to_{daily.index[-1][:4]}.pdf"
+    path = (
+        folder.reports /
+        f"BP_report_yearly_{daily.index[0][:4]}_to_{daily.index[-1][:4]}.pdf"
+    )
     with PdfPages(path, metadata={"Title": "Long-term blood pressure report"}) as pdf:
         pdf.savefig(fig)
 

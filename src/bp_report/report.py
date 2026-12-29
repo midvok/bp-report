@@ -202,16 +202,15 @@ def style_axes(
 # - Sparse segments: faint cluster lines + crisp markers (Style A).
 # - Ticks: snap xlim to full calendar months to match the monthly bar chart.
 #------------------------------------------------------------------------------
-def draw_daily_chart(
-    ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame, start: str, end: str
-) -> None:
+def draw_daily_chart(ax: Axes, daily: pd.DataFrame, monthly: pd.DataFrame) -> None:
     """Plot gap-aware daily values with gated rolling-average segments."""
 
     # 1. Choose rolling window and split readings into gap-bounded segments
-    span_days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-    window = 7 if span_days <= 120 else 14
+    n_months = len(monthly)
+    short = n_months <= 4
+    window = 7 if short else 14
     max_gap = 5 if window == 7 else 8
-    ms = 2.6 if span_days <= 120 else 2.3
+    ms = 2.6 if short else 2.3
     segments = split_segments(daily, max_gap)
 
     # 2. Plot limits, rolling curves and sparse-segment markers
@@ -246,7 +245,9 @@ def draw_daily_chart(
                     seg.index, seg[col], linewidth=0.75, alpha=0.35, color=s.color,
                     zorder=2.2, solid_capstyle="round"
                 )
-                ax.plot(seg.index, seg[col], alpha=0.8, zorder=3.4, **s.marker_kwargs(ms))
+                ax.plot(
+                    seg.index, seg[col], alpha=0.8, zorder=3.4, **s.marker_kwargs(ms)
+                )
 
     # 3. Configure axes, calendar-month ticks, grid and title
     title = (
@@ -263,16 +264,16 @@ def draw_daily_chart(
     ax.xaxis.set_major_locator(mdates.MonthLocator(interval=1))
     ax.xaxis.set_major_formatter(rc.MonthYearFormatter())
 
-    label_size = FONT.tiny - 0.5 if span_days > 250 else FONT.small
+    label_size = FONT.tiny - 0.5 if n_months > 8 else FONT.small
     ax.tick_params(
         axis="x",
         which="major",
-        length=4.5 if span_days <= 120 else 3.5,
+        length=4.5 if short else 3.5,
         width=0.8,
         pad=3.5,
         labelsize=label_size,
     )
-    if span_days <= 120:
+    if short:
         ax.xaxis.set_minor_locator(mdates.DayLocator(bymonthday=(8, 16, 23)))
         ax.tick_params(axis="x", which="minor", length=2.2, width=0.6)
 
@@ -528,7 +529,7 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
     total = 1 + len(pages)
 
     folder.reports.mkdir(parents=True, exist_ok=True)
-    path = folder.reports / f"BP_report_{daily.index[0]}_to_{daily.index[-1]}.pdf"
+    path = folder.reports / f"BP_report_{start[:7]}_to_{end[:7]}.pdf"
 
     with PdfPages(path, metadata={"Title": f"Blood pressure {start} to {end}"}) as pdf:
         # Page 1
@@ -551,7 +552,7 @@ def build(master: pd.DataFrame, start: str, end: str, folder: DataDir) -> Path:
         daily_ax = fig.add_axes((PAGE.axis_left, 0.460, 0.448, 0.262))
         monthly_ax = fig.add_axes((0.559, 0.460, PAGE.right_edge - 0.559, 0.262),
                                   sharey=daily_ax)
-        draw_daily_chart(daily_ax, daily, monthly, start, end)
+        draw_daily_chart(daily_ax, daily, monthly)
         draw_monthly_chart(monthly_ax, daily, monthly)
 
         # Monthly summary table

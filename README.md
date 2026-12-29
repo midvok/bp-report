@@ -166,8 +166,7 @@ bp [OPTIONS] COMMAND [ARGS]
 | [`bp import [FILE...]`](#bp-import-file)         | Merge CSV or XLSX files into `bp.csv` and archive them.            |
 | [`bp add SYS/DIA [PULSE]`](#bp-add-sysdia-pulse) | Add a single reading by hand.                                      |
 | [`bp stats`](#bp-stats)                          | Show the terminal dashboard, period tables, or export to CSV/XLSX. |
-| [`bp report`](#bp-report)                        | Generate an A4 portrait PDF visit report for a date range.         |
-| [`bp trend`](#bp-trend)                          | Generate a one-page A4 landscape long-term trend PDF.              |
+| [`bp report`](#bp-report)                        | Generate a monthly or yearly A4 portrait PDF report.               |
 | [`bp demo`](#bp-demo)                            | Reset the demo data folder with fresh synthetic readings.          |
 
 **Examples**:
@@ -176,9 +175,9 @@ bp [OPTIONS] COMMAND [ARGS]
 bp import                     # Import all files from data/inbox/
 bp add 132/84 72              # Add one reading with pulse, dated now
 bp stats                      # Print the terminal dashboard
-bp stats -M --last 12 --xlsx  # Export last 12 months to XLSX
-bp report --last 90           # Write a 90-day PDF visit report
-bp trend --from 2023          # Write a long-term trend PDF from 2023
+bp stats -M -n 12 --xlsx      # Export last 12 months to XLSX
+bp report -n 12               # Write a 12-month PDF report
+bp report -Y --from 2023      # Write a long-term yearly PDF from 2023
 ```
 
 > [!note]
@@ -215,9 +214,9 @@ Adds one reading with source `manual` to `bp.csv` and logs it in `data/imported/
 
 Shows blood pressure statistics in the terminal, or exports a table to `reports/`. Without options, prints the **dashboard** (overview of range, readings, sources, and flags; yearly averages plus the last 4 quarters; and averages for the last 90, 30, and 7 days).
 
-- **Period**:
-  - `--from DATE`, `--to DATE`: first and last day (accepts loose dates such as `2026-06-01` or `15/6`; defaults: first and last reading).
-  - `-n, --last N`: last `N` days, months, quarters, or years matching the view (cannot be combined with `--from`).
+- **Period** (any two of `--from`, `--to`, and `-n` can be combined; all three together is an error):
+  - `--from DATE`, `--to DATE`: inclusive bounds accepting `YYYY`, `YYYY-MM`, or loose dates such as `2026-06-01` or `15/6` (defaults: first and last reading).
+  - `-n, --count N`: number of days, months, quarters, or years matching the view (counts forward from `--from`, otherwise backward from `--to` or the last reading).
 - **View**:
   - `-D, --daily`: one row per day (default when a period is given).
   - `-M, --monthly`: one row per calendar month.
@@ -229,26 +228,25 @@ Shows blood pressure statistics in the terminal, or exports a table to `reports/
 
 ### `bp report`
 
-Writes a multi-page A4 portrait PDF visit report to `reports/BP_report_<first>_to_<last>.pdf`.
+Writes an A4 portrait PDF report to `reports/`. By default it creates a **monthly report** (`reports/BP_report_<first>_to_<last>.pdf`, e.g. `BP_report_2026-07_to_2026-12.pdf`); with `-Y`/`--yearly` it creates a **long-term yearly report** (`reports/BP_report_yearly_<first>_to_<last>.pdf`, e.g. `BP_report_yearly_2019_to_2026.pdf`).
 
-- `--from DATE`: first day (loose dates accepted); mutually exclusive with `--last`.
-- `-n, --last N`: last `N` days up to `--to` (default: 90 days).
-- `--to DATE`: last day (default: last reading).
+- **View**:
+  - `-M, --monthly`: monthly report aligned to full calendar months (default).
+  - `-Y, --yearly`: long-term yearly report (`Long-term blood pressure report`).
+- **Period** (inclusive bounds; any two of `--from`, `--to`, and `-n` can be combined; all three together is an error):
+  - `--from PERIOD`: first month (`YYYY-MM`) or year (`YYYY`). In monthly mode without `--to` or `-n`, covers up to 12 months forward (capped at the last reading). Yearly mode requires `YYYY` only and runs through the last reading by default.
+  - `--to PERIOD`: last month or year, inclusive (default: last reading).
+  - `-n, --count N`: number of months (default: 12) or years with `-Y` (default: all years with readings). Counts forward from `--from`, otherwise backward from `--to` or the last reading.
 
-The report includes:
+Monthly report (`-M`, default):
 
-- **Page 1**: patient header, overview KPI cards and period metadata, daily rolling-average and monthly range charts (sharing the same y-scale and month ticks), and a monthly summary table.
+- **Page 1**: patient header, overview KPI cards and period metadata (an in-progress current month is clamped to today so future days do not reduce coverage), daily rolling-average and monthly range charts (sharing the same y-scale and month ticks), and a monthly summary table.
 - **Continuation pages**: daily averages in three columns, newest day first.
 - **Fixed scales and limits**: consistent mmHg y-axis and cell shading across reports, dashed **135/85 mmHg** home hypertension limits (ESH guidelines), and greyscale-safe colors.
 
-### `bp trend`
+Yearly report (`-Y`):
 
-Writes a one-page A4 portrait long-term report (`Long-term blood pressure report`) to `reports/BP_trend_<first>_to_<last>.pdf`.
-
-- `--from YEAR`: first four-digit year (default: first year with readings).
-- `--to YEAR`: last four-digit year (default: last year with readings).
-
-Shows a centered 30-day (≤18 months) or 90-day (>18 months) rolling average with its 25th–75th percentile band (plotted weekly for compact PDFs), an aligned quarterly DIA–SYS range-bar chart (measured days shown inside each bar, sparse quarters below 25 % coverage dimmed), and a yearly summary table matching `bp report` (sparse years greyed out).
+- Shows a centered 30-day (≤18 months) or 90-day (>18 months) rolling average with its 25th–75th percentile band (plotted weekly for compact PDFs), an aligned quarterly DIA–SYS range-bar chart (measured days shown inside each bar, sparse quarters below 25 % coverage dimmed), and a yearly summary table matching the monthly report (sparse years greyed out).
 
 ### `bp demo`
 
