@@ -12,70 +12,35 @@ from collections.abc import Sequence
 from datetime import date
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
+from matplotlib.patches import Patch
 from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
 from bp_report import stats
+from bp_report.report_style import (
+    CHART,
+    COLOR,
+    FONT,
+    PERIOD_SHADE_RANGE,
+    SERIES,
+    SHADE_CMAP,
+    SHADE_RANGE,
+)
 from bp_report.stats import HOME_LIMIT, round_half_up
 
 #------------------------------------------------------------------------------
-# CONSTANTS & STYLES
+# CONSTANTS
 #------------------------------------------------------------------------------
-A4 = (8.27, 11.69)  # Inches, portrait
-MARGIN_X = 0.055
-CONTENT_W = 1 - 2 * MARGIN_X  # 0.89
-AXIS_LEFT = 0.095  # Leaves room for y-axis mmHg label aligned with MARGIN_X
-RIGHT_EDGE = 1 - MARGIN_X  # 0.945
-
-# Typographic scale in points (1 pt = 1/72 in), shared across PDF reports
-FONT_TINY = 6.0  # Footnote, footer, compact chart legends
-FONT_SMALL = 6.5  # Daily table, KPI captions, chart ticks, labels
-FONT_NORMAL = 7.5  # Overview metadata, KPI labels, monthly table
-FONT_LARGE = 8.5  # Table titles, header patient block
-FONT_HUGE = 12.0  # KPI card values
-FONT_TITLE = 14.0  # Report title
-
-Y_RANGE = (60, 180)  # Fixed mmHg scale, so reports are comparable
-
-# Fixed mmHg ranges of the table shading; the home limit sits in the middle
-SHADE_RANGE = {"sys": (110, 160), "dia": (70, 100)}
-PERIOD_SHADE_RANGE = {"sys": (120, 150), "dia": (75, 95)}
-
-# Pale green -> yellow -> deep red, getting darker at every step, so the order
-# survives greyscale printing (a stock green-yellow-red map is brightest in
-# the middle, so low and high values would print as the same grey).
-SHADE_CMAP = LinearSegmentedColormap.from_list(
-    "bp_shade", ["#e5f5e0", "#fee391", "#fdae61", "#e34a33", "#99000d"]
-)
-HEADER_FILL = "#dbe5f1"
-BAR_FILL = "#eeeeee"
-BAR_EDGE = "#808080"
-SPARSE_BAR_FILL = "#f7f7f7"
-SPARSE_BAR_EDGE = "#b0b0b0"
-SPARSE_TEXT = "#8a8a8a"
-RULE_COLOR = "#c8cfd6"
-
-# Dark red vs. medium blue print as dark vs. medium grey; markers differ too
-SYS_STYLE: dict[str, Any] = {
-    "color": "#b2182b",
-}
-DIA_STYLE: dict[str, Any] = {
-    "color": "#4393c3",
-}
-LIMIT_DASHES = (0, (8, 3))  # Long dashes: 8 pt line, 3 pt gap
-LIMIT_LINEWIDTH = 1.0  # Points; tweak here to make limit lines thinner/thicker
-
 # English day and month abbreviations for tables, headers and charts
 WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
@@ -150,19 +115,20 @@ def shade(value: float, col: str,
 #------------------------------------------------------------------------------
 # DRAWING PRIMITIVES
 #------------------------------------------------------------------------------
-def draw_limits(
-    ax: Axes, zorder: float = 2.0, linewidth: float = LIMIT_LINEWIDTH
-) -> None:
-    """Draw dashed SYS and DIA hypertension limits with one legend entry."""
-    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+def draw_limits(ax: Axes, zorder: float = 2.0,
+                linewidth: float = CHART.limit_lw) -> tuple[Line2D, str]:
+    """Draw dashed SYS and DIA limits and return their shared legend entry."""
+    for col, s in SERIES.items():
         ax.axhline(
-            HOME_LIMIT[col], color=style["color"], linestyle=LIMIT_DASHES,
+            HOME_LIMIT[col], color=s.color, linestyle=CHART.limit_dashes,
             linewidth=linewidth, zorder=zorder
         )
 
     # Plot no data, only a grey legend entry shared by both lines
-    ax.plot([], [], color="grey", linestyle=LIMIT_DASHES, linewidth=linewidth,
-            label=f"hypertension limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']} (home)")
+    label = f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}"
+    handle, = ax.plot([], [], color=COLOR.limit_legend, linestyle=CHART.limit_dashes,
+                      linewidth=linewidth)
+    return handle, label
 
 
 def draw_rule(
@@ -170,7 +136,7 @@ def draw_rule(
     y: float,
     left: float,
     right: float,
-    color: str = RULE_COLOR,
+    color: str = COLOR.rule,
     lw: float = 0.6,
 ) -> None:
     """Draw a horizontal divider line between left and right figure fractions."""
@@ -292,16 +258,16 @@ def draw_header(
     for i, (label, value) in enumerate(lines):
         y = top_y - i * line_step
         fig.text(
-            label_x, y, label, ha="right", va="top", fontsize=FONT_LARGE, weight="bold"
+            label_x, y, label, ha="right", va="top", fontsize=FONT.large, weight="bold"
         )
-        fig.text(value_x, y, value, ha="left", va="top", fontsize=FONT_LARGE)
+        fig.text(value_x, y, value, ha="left", va="top", fontsize=FONT.large)
 
     fig.text(
-        right, top_y, title, ha="right", va="top", fontsize=FONT_TITLE, weight="bold"
+        right, top_y, title, ha="right", va="top", fontsize=FONT.title, weight="bold"
     )
     fig.text(
         right, top_y - 23.0 * pt_y, subtitle, ha="right", va="top",
-        fontsize=FONT_LARGE + 1, color="#333333"
+        fontsize=FONT.large + 1, color=COLOR.text_secondary
     )
 
     rule_y = top_y - 43.0 * pt_y
@@ -320,7 +286,7 @@ def draw_footnote(
     text: str = FOOTNOTE,
     y: float | None = None,
     width: int | None = None,
-    fontsize: float = FONT_TINY,
+    fontsize: float = FONT.tiny,
 ) -> None:
     """
     Write a multi-line footnote aligned with the left margin.
@@ -342,7 +308,7 @@ def draw_footnote(
 
     fig.text(
         left, y_pos, "\n".join(lines), ha="left", va="bottom", fontsize=fontsize,
-        color="#555555", linespacing=1.25
+        color=COLOR.text_muted, linespacing=1.25
     )
 
 
@@ -374,13 +340,17 @@ def draw_footer(
     if centered:
         text = f"{meta} · {pager}" if pager else meta
         fig.text((left + right) / 2, y, text, ha="center", va="bottom",
-                 fontsize=FONT_SMALL, color="gray")
+                 fontsize=FONT.small, color=COLOR.text_faint)
         return
 
-    fig.text(left, y, meta, ha="left", va="bottom", fontsize=FONT_SMALL, color="gray")
+    fig.text(
+        left, y, meta, ha="left", va="bottom", fontsize=FONT.small,
+        color=COLOR.text_faint
+    )
     if pager:
         fig.text(
-            right, y, pager, ha="right", va="bottom", fontsize=FONT_SMALL, color="gray"
+            right, y, pager, ha="right", va="bottom", fontsize=FONT.small,
+            color=COLOR.text_faint
         )
 
 
@@ -391,9 +361,50 @@ def y_limits(frame: pd.DataFrame) -> tuple[float, float]:
     """Return the fixed mmHg range, widened only if a value falls outside it."""
     low_col = "dia_q1" if "dia_q1" in frame else "dia"
     high_col = "sys_q3" if "sys_q3" in frame else "sys"
-    low = min(Y_RANGE[0], float(frame[low_col].min()) - 5)
-    high = max(Y_RANGE[1], float(frame[high_col].max()) + 5)
+    low = min(CHART.y_range[0], float(frame[low_col].min()) - 5)
+    high = max(CHART.y_range[1], float(frame[high_col].max()) + 5)
     return low, high
+
+
+def apply_grid(ax: Axes, axis: Literal["both", "x", "y"] = "both") -> None:
+    """Draw the standard major dashed grid behind plotted data."""
+    ax.grid(
+        axis=axis,
+        which="major",
+        linestyle=CHART.grid_linestyle,
+        linewidth=CHART.grid_lw,
+        color=COLOR.grid,
+    )
+    ax.set_axisbelow(True)
+
+
+def apply_legend(
+    ax: Axes,
+    handles: Sequence[Artist],
+    labels: Sequence[str],
+    ncols: int | None = None,
+) -> None:
+    """Draw a compact upper-right chart legend using shared typography."""
+    ax.legend(
+        handles,
+        labels,
+        loc="upper right",
+        ncols=len(handles) if ncols is None else ncols,
+        fontsize=FONT.tiny,
+        framealpha=CHART.legend_alpha,
+        columnspacing=CHART.legend_col_spacing,
+        handletextpad=CHART.legend_handle_pad,
+    )
+
+
+def sparse_patch() -> Patch:
+    """Return a legend swatch matching dashed sparse period bars."""
+    return Patch(
+        facecolor=COLOR.sparse_bar_fill,
+        edgecolor=COLOR.sparse_bar_edge,
+        linestyle="--",
+        linewidth=0.8,
+    )
 
 
 def isolated_mask(series: pd.Series) -> np.ndarray:
@@ -501,7 +512,7 @@ def draw_period_table(
         dia_fill, dia_color = shade(float(row["dia"]), "dia", PERIOD_SHADE_RANGE)
         fills.append(["white", "white", sys_fill, dia_fill, "white", "white", "white"])
 
-        base = SPARSE_TEXT if sparse else "#1c2430"
+        base = COLOR.text_faint if sparse else COLOR.text
         texts.append([base, base, sys_color, dia_color, base, base, base])
 
     ax_h = ax.get_position().height
@@ -522,20 +533,20 @@ def draw_period_table(
     )
 
     table.auto_set_font_size(False)
-    font = FONT_NORMAL - 0.5 if row_h < 0.017 else FONT_NORMAL
+    font = FONT.normal - 0.5 if row_h < 0.017 else FONT.normal
     table.set_fontsize(font)
 
     for (r, c), cell in table.get_celld().items():
         cell.set_linewidth(0.35)
-        cell.set_edgecolor("#9aa6b2")
+        cell.set_edgecolor(COLOR.table_border)
         cell.set_text_props(va="center_baseline")
         if r == 0:
-            cell.set_facecolor(HEADER_FILL)
-            cell.set_text_props(weight="bold", color="#1c2430")
+            cell.set_facecolor(COLOR.header_fill)
+            cell.set_text_props(weight="bold", color=COLOR.text)
         else:
             cell.set_text_props(color=texts[r - 1][c])
             if c in (2, 3):
                 cell.set_text_props(weight="bold")
 
-    ax.set_title(title, loc="left", fontsize=FONT_LARGE, weight="bold", pad=5)
+    ax.set_title(title, loc="left", fontsize=FONT.large, weight="bold", pad=5)
     return n_total * row_h

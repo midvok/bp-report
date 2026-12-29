@@ -18,7 +18,8 @@ This document explains how the **bp** codebase works: the data flow through its 
 | `stats.py`    | Calculations: daily, monthly, quarterly, and yearly figures, plus half-up rounding     |
 | `console.py`  | Terminal tables for `bp stats`: dashboard, daily view, and period views                |
 | `export.py`   | Spreadsheet export of `bp stats` views to CSV and XLSX                                 |
-| `report_common.py` | Shared A4 layout, styles, header, period table, footnote, footer, and rich text        |
+| `report_style.py`  | Shared PDF theme dataclasses (page layout, fonts, palette, series, shading)            |
+| `report_common.py` | Shared PDF drawing primitives (header, period table, grid, legend, footer, rich text)  |
 | `report.py`        | A4 portrait visit PDF report (overview KPIs, charts, monthly and daily tables)         |
 | `trend.py`         | A4 portrait long-term PDF report (rolling trend, quarterly bars, and yearly table)     |
 | `demo.py`     | Deterministic generator for the 8-year synthetic demo dataset (`bp demo` / `--demo`)   |

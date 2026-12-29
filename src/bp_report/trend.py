@@ -14,41 +14,17 @@ from typing import cast
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
-from matplotlib.patches import Patch, Rectangle
+from matplotlib.patches import Rectangle
 
+from bp_report import report_common as rc
 from bp_report import stats
 from bp_report.datadir import DataDir
-from bp_report.report_common import (
-    A4,
-    AXIS_LEFT,
-    BAR_EDGE,
-    BAR_FILL,
-    CONTENT_W,
-    DIA_STYLE,
-    FONT_LARGE,
-    FONT_NORMAL,
-    FONT_SMALL,
-    FONT_TINY,
-    MARGIN_X,
-    RIGHT_EDGE,
-    SPARSE_BAR_EDGE,
-    SPARSE_BAR_FILL,
-    SYS_STYLE,
-    MonthYearFormatter,
-    draw_footer,
-    draw_footnote,
-    draw_header,
-    draw_limits,
-    draw_period_table,
-    format_long_date,
-    isolated_mask,
-    load_profile,
-    y_limits,
-)
-from bp_report.stats import HOME_LIMIT, round_half_up
+from bp_report.report_style import COLOR, FONT, PAGE, SERIES
+from bp_report.stats import round_half_up
 
 #------------------------------------------------------------------------------
 # CONSTANTS
@@ -155,20 +131,20 @@ def shared_y_limits(q1: pd.DataFrame, q3: pd.DataFrame,
         "dia_q1": [q1["dia"].min(), quarters["dia"].min()],
         "sys_q3": [q3["sys"].max(), quarters["sys"].max()],
     })
-    return y_limits(bounds)
+    return rc.y_limits(bounds)
 
 
 def style_xaxis(ax: Axes, n_quarters: int) -> None:
     """Apply consistent tick sizes and visible bottom labels on both charts."""
-    ax.tick_params(axis="y", labelsize=FONT_SMALL)
+    ax.tick_params(axis="y", labelsize=FONT.small)
     if n_quarters <= 6:
         ax.tick_params(
-            axis="x", which="major", labelsize=FONT_SMALL, length=4.5, width=0.8,
+            axis="x", which="major", labelsize=FONT.small, length=4.5, width=0.8,
             labelbottom=True
         )
     else:
         ax.tick_params(
-            axis="x", which="major", labelsize=FONT_NORMAL, length=6, width=0.9,
+            axis="x", which="major", labelsize=FONT.normal, length=6, width=0.9,
             labelbottom=True
         )
         ax.tick_params(axis="x", which="minor", length=2.5, width=0.6)
@@ -188,57 +164,40 @@ def draw_trend_chart(
     n_quarters: int,
 ) -> None:
     """Plot rolling SYS and DIA averages with their percentile 25–75 band."""
-    draw_limits(ax, zorder=1.5)
-    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
+    # 1. Plot limits, percentile bands, rolling lines and isolated markers
+    limit_handle, limit_label = rc.draw_limits(ax, zorder=1.5)
+
+    series_handles: list[Artist] = []
+    series_labels: list[str] = []
+    for col, s in SERIES.items():
         ax.fill_between(
-            x, q1[col], q3[col], color=style["color"], alpha=0.18, linewidth=0,
-            zorder=2.0
+            x, q1[col], q3[col], color=s.color, alpha=0.18, linewidth=0, zorder=2.0
         )
-        ax.plot(
-            x, mean[col], color=style["color"], linewidth=1.4, label=col.upper(),
-            zorder=3.0
-        )
-        iso = isolated_mask(mean[col])
+        line, = ax.plot(x, mean[col], color=s.color, linewidth=1.4, zorder=3.0)
+        series_handles.append(line)
+        series_labels.append(s.label)
+
+        iso = rc.isolated_mask(mean[col])
         if iso.any():
             ax.plot(
-                x[iso], mean[col].to_numpy()[iso], linestyle="none", markersize=2.5,
-                zorder=3.5, **style
+                x[iso], mean[col].to_numpy()[iso], zorder=3.5, **s.marker_kwargs(2.5)
             )
 
-    # Add one grey legend entry for both bands
-    ax.fill_between([], [], color="grey", alpha=0.3, label="percentile 25–75")
-
+    # 2. Configure axes, grid and title
     ax.set_ylim(*ylim)
-    ax.set_ylabel("mmHg", fontsize=FONT_SMALL)
-
-    # Major grid
-    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
-    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
-
-    ax.set_axisbelow(True)
+    ax.set_ylabel("mmHg", fontsize=FONT.small)
+    rc.apply_grid(ax)
     style_xaxis(ax, n_quarters)
-
-    handles, labels = ax.get_legend_handles_labels()
-    short = [
-        f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}"
-        if lbl.startswith("hypertension limit") else lbl for lbl in labels
-    ]
-    order = [
-        "SYS",
-        "DIA",
-        "percentile 25–75",
-        f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}",
-    ]
-    ranked = sorted(zip(handles, short, strict=True), key=lambda p: order.index(p[1]))
-    handles, labels = zip(*ranked, strict=True)
-    ax.legend(
-        handles, labels, loc="upper right", ncols=4, fontsize=FONT_TINY,
-        framealpha=0.92, columnspacing=0.9, handletextpad=0.4
-    )
     ax.set_title(
-        f"Blood pressure trend ({window}-day rolling avg)", fontsize=FONT_LARGE,
+        f"Blood pressure trend ({window}-day rolling avg)", fontsize=FONT.large,
         weight="bold", pad=5
     )
+
+    # 3. Build legend
+    band_handle = ax.fill_between([], [], color=COLOR.limit_legend, alpha=0.3)
+    handles: list[Artist] = [*series_handles, band_handle, limit_handle]
+    labels = [*series_labels, "percentile 25–75", limit_label]
+    rc.apply_legend(ax, handles, labels, ncols=4)
 
 
 #------------------------------------------------------------------------------
@@ -253,23 +212,26 @@ def draw_quarterly_chart(
     ylim: tuple[float, float],
 ) -> None:
     """Draw quarterly DIA–SYS range bars with measured days inside each bar."""
+    # 1. Compute data bounds and label size for the quarter count
     periods = cast(pd.PeriodIndex, quarters.index)
     n = len(periods)
     first = date.fromisoformat(str(daily.index[0]))
     last = date.fromisoformat(str(daily.index[-1]))
 
     if n <= 6:
-        label_size = FONT_LARGE
+        label_size = FONT.large
     elif n <= 10:
-        label_size = FONT_NORMAL
+        label_size = FONT.normal
     elif n <= 16:
-        label_size = FONT_SMALL
+        label_size = FONT.small
     elif n <= 28:
-        label_size = FONT_TINY - 0.5
+        label_size = FONT.tiny - 0.5
     else:
         label_size = 5.0
 
-    draw_limits(ax, zorder=1.5)
+    # 2. Plot limits, range bars, end labels and measured-day counts
+    limit_handle, limit_label = rc.draw_limits(ax, zorder=1.5)
+
     has_sparse = False
     for period_obj, row in quarters.iterrows():
         if pd.isna(row["days"]):
@@ -294,21 +256,21 @@ def draw_quarterly_chart(
             (left, float(row["dia"])),
             width,
             float(row["sys"] - row["dia"]),
-            facecolor=SPARSE_BAR_FILL if sparse else BAR_FILL,
-            edgecolor=SPARSE_BAR_EDGE if sparse else BAR_EDGE,
+            facecolor=COLOR.sparse_bar_fill if sparse else COLOR.bar_fill,
+            edgecolor=COLOR.sparse_bar_edge if sparse else COLOR.bar_edge,
             linestyle="--" if sparse else "-",
             linewidth=0.55 if sparse else 0.45,
             zorder=2.0,
         )
         ax.add_patch(rect)
 
-        for col, style, va, dy in (
-            ("sys", SYS_STYLE, "bottom", 2.5),
-            ("dia", DIA_STYLE, "top", -2.5),
+        for col, s, va, dy in (
+            ("sys", SERIES.sys, "bottom", 2.5),
+            ("dia", SERIES.dia, "top", -2.5),
         ):
             val = float(row[col])
             ax.hlines(
-                val, left, right, color=style["color"], linewidth=2.0,
+                val, left, right, color=s.color, linewidth=2.0,
                 alpha=0.45 if sparse else 1.0, zorder=3.0
             )
             if n <= MAX_QUARTER_LABELS:
@@ -321,7 +283,7 @@ def draw_quarterly_chart(
                     va=va,
                     fontsize=label_size,
                     weight="bold",
-                    color=style["color"],
+                    color=s.color,
                     alpha=0.55 if sparse else 1.0,
                     zorder=4.0,
                     bbox={
@@ -334,67 +296,51 @@ def draw_quarterly_chart(
 
         ax.text(
             center, (float(row["sys"]) + float(row["dia"])) / 2, f"{row['days']:.0f}",
-            ha="center", va="center", fontsize=min(label_size, FONT_TINY),
-            color="#888888" if sparse else "#555555", zorder=3.5
+            ha="center", va="center", fontsize=min(label_size, FONT.tiny),
+            color=COLOR.text_faint if sparse else COLOR.text_muted, zorder=3.5
         )
 
+    # 3. Configure shared axes, calendar ticks, grid and titles
     ax.set_ylim(*ylim)
-    ax.set_ylabel("mmHg", fontsize=FONT_SMALL)
+    ax.set_ylabel("mmHg", fontsize=FONT.small)
+    rc.apply_grid(ax)
 
-    # Major grid
-    ax.grid(axis="x", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
-    ax.grid(axis="y", which="major", linestyle="--", linewidth=0.4, color="#cccccc")
-
-    ax.set_axisbelow(True)
-
-    # Set shared quarter bounds and tick locators/formatters for both charts
     ax.set_xlim(
         float(mdates.date2num(periods[0].start_time)),
         float(mdates.date2num(periods[-1].end_time)),
     )
     if n <= 6:
         ax.xaxis.set_major_locator(mdates.MonthLocator(interval=1))
-        ax.xaxis.set_major_formatter(MonthYearFormatter())
+        ax.xaxis.set_major_formatter(rc.MonthYearFormatter())
     else:
         ax.xaxis.set_major_locator(mdates.YearLocator())
         ax.xaxis.set_minor_locator(mdates.MonthLocator(bymonth=(4, 7, 10)))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
     style_xaxis(ax, n)
 
-    # Build a compact legend matching Chart 1
-    handles, labels = [], []
-    for col, style in (("sys", SYS_STYLE), ("dia", DIA_STYLE)):
-        h, = ax.plot([], [], color=style["color"], linewidth=2.0)
+    ax.set_title(
+        "Quarterly average blood pressure", fontsize=FONT.large, weight="bold", pad=5
+    )
+    ax.set_title(
+        "number in bar = measured days", loc="right", fontsize=FONT.tiny,
+        color=COLOR.text_subtle, pad=5
+    )
+
+    # 4. Build legend with optional sparse-quarter swatch
+    handles: list[Artist] = []
+    labels: list[str] = []
+    for _, s in SERIES.items():
+        h, = ax.plot([], [], color=s.color, linewidth=2.0)
         handles.append(h)
-        labels.append(col.upper())
+        labels.append(s.label)
 
-    raw_handles, raw_labels = ax.get_legend_handles_labels()
-    for h, lbl in zip(raw_handles, raw_labels, strict=True):
-        if lbl.startswith("hypertension limit"):
-            handles.append(h)
-            labels.append(f"limit {HOME_LIMIT['sys']}/{HOME_LIMIT['dia']}")
-            break
-
+    handles.append(limit_handle)
+    labels.append(limit_label)
     if has_sparse:
-        handles.append(
-            Patch(
-                facecolor=SPARSE_BAR_FILL, edgecolor=SPARSE_BAR_EDGE, linestyle="--",
-                linewidth=0.8
-            )
-        )
+        handles.append(rc.sparse_patch())
         labels.append("sparse (<25 % days)")
 
-    ax.legend(
-        handles, labels, loc="upper right", ncols=len(handles), fontsize=FONT_TINY,
-        framealpha=0.92, columnspacing=0.9, handletextpad=0.4
-    )
-    ax.set_title(
-        "Quarterly average blood pressure", fontsize=FONT_LARGE, weight="bold", pad=5
-    )
-    ax.set_title(
-        "number in bar = measured days", loc="right", fontsize=FONT_TINY,
-        color="#666666", pad=5
-    )
+    rc.apply_legend(ax, handles, labels)
 
 
 #------------------------------------------------------------------------------
@@ -428,35 +374,38 @@ def build(
     x, mean, q1, q3, window = prepare_trend_series(daily)
     ylim = shared_y_limits(q1, q3, quarters)
 
-    profile = load_profile(folder.profile)
+    profile = rc.load_profile(folder.profile)
     ov = stats.overview(master, daily, start, end)
     device = profile.get("device") or ", ".join(
         name for name in ov.devices if name != "unknown"
     )
 
     # 2. Lay out the A4 portrait page: header, two aligned charts, yearly table
-    fig = Figure(figsize=A4)
-    draw_header(
+    fig = Figure(figsize=PAGE.size)
+    rc.draw_header(
         fig,
         profile,
         title="Long-term blood pressure report",
         subtitle=(
-            f"{format_long_date(str(daily.index[0]))} – "
-            f"{format_long_date(str(daily.index[-1]))}"
+            f"{rc.format_long_date(str(daily.index[0]))} – "
+            f"{rc.format_long_date(str(daily.index[-1]))}"
         ),
-        left=MARGIN_X,
-        right=RIGHT_EDGE,
+        left=PAGE.margin_x,
+        right=PAGE.right_edge,
         device=device,
     )
 
-    chart1 = fig.add_axes((AXIS_LEFT, 0.642, RIGHT_EDGE - AXIS_LEFT, 0.233))
-    chart2 = fig.add_axes((AXIS_LEFT, 0.385, RIGHT_EDGE - AXIS_LEFT, 0.200),
-                          sharex=chart1)
+    chart1 = fig.add_axes(
+        (PAGE.axis_left, 0.642, PAGE.right_edge - PAGE.axis_left, 0.233)
+    )
+    chart2 = fig.add_axes(
+        (PAGE.axis_left, 0.385, PAGE.right_edge - PAGE.axis_left, 0.200), sharex=chart1
+    )
     draw_trend_chart(chart1, x, mean, q1, q3, window, ylim, len(quarters))
     draw_quarterly_chart(chart2, daily, quarters, ylim)
 
-    draw_period_table(
-        fig.add_axes((MARGIN_X, 0.090, CONTENT_W, 0.240)),
+    rc.draw_period_table(
+        fig.add_axes((PAGE.margin_x, 0.090, PAGE.content_w, 0.240)),
         daily,
         years,
         title="Yearly summary",
@@ -464,8 +413,8 @@ def build(
         period_format="%Y",
     )
 
-    draw_footnote(fig, MARGIN_X)
-    draw_footer(fig, MARGIN_X, RIGHT_EDGE)
+    rc.draw_footnote(fig, PAGE.margin_x)
+    rc.draw_footer(fig, PAGE.margin_x, PAGE.right_edge)
 
     # 3. Save the page
     folder.reports.mkdir(parents=True, exist_ok=True)
